@@ -1,0 +1,59 @@
+# Popup Apply: design and threat review
+
+Status: designed and implemented 2026-12-19 (plugin 0.2.0). Keyboard only; the mouse stays read-only in the GUI (the library has no mouse write). Installed and live-tested on the maintainer's keyboard the same day (A F14→F15→F14, then Undo).
+
+## Verification (no hardware)
+
+- `/usr/bin/python3 -B -m unittest`: helper grammar (bad tokens never open a device), receiver/duplicate refusal, plan writes nothing, plan packets equal the four writes measured on 2026-12-19, apply backs up (mode 0700) then writes then reads back, the backup restores the prior state, stale view / unnamed profile / macros refused before any write, a missing ACK stops the run and reports writes landed, an ACKed write that does not read back is reported as not applied, only report `0x52` reads and set-mapping on the wire, refusals are JSON with a fixed reason. A first run caught a wrong F-key formula (`0x67+n`); fixed to `0x5B+n` and pinned to the measured packets.
+- `/usr/bin/python3 -B tests/apply-smoke.py`: the real `Deck.qml` offscreen with the real helper logic over `retro.sim` (`tests/sim_reader.py`, never shipped). Read → duplicate draft hides Apply → plan for A F14→F15 shows `52 fa 03 0c 00 aa 09 71 6d 07 00 6a` → a draft change drops the plan → re-plan → write → read-back A=F15 and "Written … Backup" → stale view refused ("changed since read") → mouse has no Apply. Simulated wire: exactly one write, otherwise only `52 8x` reads; one backup; no Deck warnings.
+- `RetroWidget.qml` keeps the Deck loaded while a helper runs, so closing the popup cannot kill a write.
+
+## What Apply does
+
+The popup already shows the four keyboard slots (built-in A, built-in B, Super A and Super B on port A) and lets the operator draft F13–F24 targets. Apply writes those drafts to the keyboard.
+
+1. **Apply…** (visible only for a wired keyboard, a dirty draft, no duplicate warning and a named profile) runs the helper `reader.py plan SLOT:FROM:TO …`. The helper re-reads the keyboard and answers with the exact packets, or refuses. Nothing is written.
+2. The popup shows each change and its packet, and says a backup is saved first. **Write to keyboard** confirms; **Cancel**, any draft change, rescan, device switch or closing the popup drops the plan.
+3. Confirm runs `reader.py apply` with the same tokens the plan was made from. The helper re-reads, re-validates, saves a backup, sends one set-mapping packet per change (each must be acknowledged `54 E4 08`), reads back and compares.
+4. The popup shows the result: written and read back with the backup path, or refused / failed with how many writes landed and the backup path. Either way it shows the read-back state, not the draft.
+
+Undo: **Undo last Apply…** (keyboard, wired, no draft) restores the newest `popup-apply-*` backup through the same plan → confirm → write flow, saving the pre-undo state as `popup-undo-*` first (never used as an undo source, so repeated Undo cannot loop). `python3 -m retro restore <backup>` remains the general route.
+
+### Undo threats (added 0.3.0)
+
+| Threat | Mitigation |
+|---|---|
+| Undo restores something the operator did not see | Plan tokens are `key:current:target` (hex); the helper recomputes on confirm and refuses ("plan changed") if either the current value or the target differs from the plan shown |
+| Backup name used as a path | Only `popup-apply-` plus eight `[a-z0-9_]`; anything else refused before the device opens; looked up inside the backups folder only |
+| Restoring keys the popup does not own | Refused if the plan would touch any key other than A, B, K1, K2 ("changed outside popup") |
+| Unmap (self-map) on a key where it was never measured | Refused unless measured on this device (`0x47`, `0x48`, `0x75`); A, B and K1 unmaps are refused ("unmap not measured") |
+| Undo of undo / loops | `popup-undo-*` is never an undo source; a second Undo after a successful one reports "nothing to undo" |
+
+## Trust boundary
+
+QML → helper is argv only. QML never sends packets, key codes or paths. Tokens are `SLOT:FROM:TO` with `SLOT` ∈ {A, B, K1, K2}, `FROM` ∈ {0, 13..24} (what the operator saw), `TO` ∈ {13..24}, `TO ≠ FROM`, at most four, distinct slots. Anything else: refused before the device is opened. The helper maps `SLOT` to the measured key index and `Fn` to usage `0x5B+n` (F13 = `0x68`) itself, and builds the packet with `retro.keyboard.set_request`, which only emits report `0x52` set-mapping.
+
+## Threats and mitigations
+
+| Threat | Mitigation |
+|---|---|
+| Crafted or corrupted argv makes the helper send something else | Strict token grammar; packet built only by `set_request`; library cannot build name, macro, flag, volume, switch-report or `0xB2` packets |
+| Factory reset (empty profile name) | No name write exists in the library. Apply refuses when the profile is unnamed (mapping without a named profile is not measured here, and naming would need the name write) |
+| Stale view: device changed since Read USB (other tool, replug, other keyboard) | Helper re-reads; every slot's current target must equal the token's `FROM`, else refused before any write. Node, interface and descriptor guard re-checked before every packet |
+| Wrong device (receiver, second keyboard, mouse) | Same discovery and guards as reads: single wired `5200` interface 02 with the measured descriptor; receivers and duplicates are never opened |
+| Accidental click | Two steps (Apply…, then Write to keyboard); the confirm only exists for the plan the helper returned; any draft change drops it |
+| Change that cannot be undone | Backup saved (mode 0700) before the first write; refused if macros or non-keyboard mappings are present (the restore tool could not restore them) or if the backup cannot be written |
+| Partial failure (write 2 of 3 not acknowledged) | Stops at the first non-ACK; reports writes landed, backup path, and the read-back; popup re-reads |
+| Heart LED off (writes not stored) | Read-back after writing shows it; reported as failed, not as success |
+| Double submission | Popup is busy while the helper runs; one process at a time |
+| Duplicate targets | Apply hidden while the duplicate warning shows; the device would accept it, but it is almost always a mistake |
+| Keystrokes | No input capture; set-mapping and reads only on interface 2 |
+
+## Not covered
+
+Mouse writes, macros, unmapping (back to the original key) as an Apply target, other jacks, receiver, Bluetooth.
+
+## Undo verification (no hardware), 0.3.0
+
+- `test_undo.py`: plan then undo restores and keeps the pre-undo state; newest backup wins and `popup-undo-*` is ignored; no backup; plan changed after it was shown (current value differs) refused before any write; change outside popup refused; unmeasured unmap refused while the measured K2 unmap is allowed; argument grammar and backup-name escapes refused before the device opens. A first version compared only targets and accepted a changed current value; the test caught it and tokens now carry the current value.
+- `tests/apply-smoke.py` extended: re-read → Undo plan `6d:6a:69` with packet `… 6d 07 00 69` → confirm → read-back A = F14, "Restored …" → second Undo "nothing to undo". Simulated wire: exactly the Apply and the Undo write; final state equals the start; one `popup-apply` and one `popup-undo` backup.

@@ -1,0 +1,42 @@
+# Maintainer's local workflow: agent rules and skills, roadmap, journals, drafts (kept on disk, not published)
+AGENTS.md
+.agents/
+.hermes/
+docs/roadmap.md
+docs/decisions.md
+docs/host.md
+docs/popup.md
+docs/upstream-drafts.md
+keyboard_read.py
+mouse_read.py
+test_skill_scripts.py
+
+# Editors, logs
+.idea/
+.vscode/
+*.swp
+*.log
+
+# Build and environments
+.venv/
+venv/
+__pycache__/
+*.pyc
+target/
+build/
+dist/
+node_modules/
+
+# USB captures, firmware images and vendor files never go in this repository.
+*.pcap
+*.pcapng
+*.dat
+*.bin
+*.cab
+*.exe
+*.msi
+*.dmg
+*.zip
+captures/
+firmware/
+vendor-dump/

@@ -1,0 +1,17 @@
+{
+  "title": "8BitDo Retro", "mode": "USB", "scan": "Rescan", "read": "Read USB", "busy": "Checking…", "writing": "Writing to the keyboard…",
+  "keyboard": "Keyboard", "mouse": "R8 Mouse", "wired": "USB", "receiver": "Receiver", "absent": "Not found", "ambiguous": "Multiple USB devices",
+  "connect": "Connect the device by USB and rescan to read its settings.", "adapter": "Receiver detected. Use a USB cable and rescan for settings.", "multiple": "Connect only one wired device of this type, then rescan.",
+  "ready": "Read the current mappings to start a preview.", "failed": "Read unavailable. Check the cable and access, then rescan.",
+  "profile": "Profile  ·  %1", "unnamed": "Unnamed", "heart": "Turn on the heart LED to use keyboard mappings.",
+  "stats": "%1 DPI  ·  %2 Hz\n%3 mm  ·  FW %4", "builtA": "Built-in A", "builtB": "Built-in B", "superA": "Super A  /  port A", "superB": "Super B  /  port A", "front": "Right front", "rear": "Right rear",
+  "none": "None", "other": "Other", "original": "USB", "draft": "Preview", "reset": "Discard",
+  "notice": "Not written yet. Apply shows the exact packets before anything is sent.", "mousenotice": "Preview only. Mouse settings are not written from here.",
+  "pick": "Select a button to preview another function key.", "choose": "Preview for %1", "current": "Button", "conflict": "Two displayed buttons share a key.",
+  "apply": "Apply…", "confirm": "Write these changes to the keyboard?", "write": "Write to keyboard", "cancel": "Cancel",
+  "backupfirst": "The current mappings are backed up first. Undo last Apply restores them.",
+  "written": "Written and read back. Backup: %1", "partial": "Not fully written (%1 change(s) landed). Showing what the keyboard reports now. Backup: %2",
+  "refused": "Not written: %1.",
+  "undo": "Undo last Apply…", "confirmundo": "Restore the mappings saved before the last Apply?",
+  "undone": "Restored and read back. The state before this undo is saved in: %1"
+}

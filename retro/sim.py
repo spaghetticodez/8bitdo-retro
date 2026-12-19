@@ -1,0 +1,89 @@
+"""Device simulators for tests and the GUI. They model only measured behaviour.
+
+Anything not measured on the real device raises NotModelled instead of inventing a reply.
+Every packet received is kept in `tx` so tests can assert what would have been sent.
+"""
+from . import fixtures, keyboard as kb, mouse as ms
+
+
+class NotModelled(Exception):
+    pass
+
+
+class SimKeyboard:
+    """Wired keyboard: reads 80/81/82/83/88/89 and set-mapping, as measured 2026-12-19."""
+
+    def __init__(self, name='Omarchy', slots=None, volume=2, flags=0):
+        self.name, self.volume, self.flags = name, volume, flags
+        self.slots = dict(slots if slots is not None else
+                          {0x6C: 0x68, 0x6D: 0x69, 0x74: 0x6C, 0x75: 0x6D})
+        self.tx = []
+        self.unsolicited = 0  # set >0 to make drain() report pending reports
+
+    @staticmethod
+    def _reply(*body):
+        return bytes([kb.REPLY, *body]).ljust(33, b'\0')
+
+    def exchange(self, packet):
+        self.tx.append(bytes(packet))
+        if len(packet) != 33:
+            raise NotModelled(f'{len(packet)}-byte packet')
+        if packet[0] != kb.REPORT:
+            # Measured once: report 0x89 + zeros was answered 54 E4 09 00.
+            return self._reply(0xE4, 0x09)
+        op = packet[1]
+        if op == 0x89:
+            return self._reply(0x89, self.volume)
+        if op == 0x88:
+            return self._reply(0x88, self.flags)
+        if op == 0x82:
+            return self._reply(0x82)
+        if op == 0x80:
+            raw = self.name.encode('utf-16-be')
+            if len(raw) > 28:
+                raise NotModelled('multi-chunk name')
+            return self._reply(0x80, len(raw), 0, *raw)
+        if op == 0x81:
+            keys = sorted(k for k, u in self.slots.items() if u is not None)
+            if len(keys) > 15:
+                raise NotModelled('multi-chunk remap list')
+            return self._reply(0x81, *[b for k in keys for b in (k, 0x07)])
+        if op == 0x83:
+            usage = self.slots.get(packet[2])
+            return self._reply(0x83, packet[2], *([0x07, 0x00, usage] if usage else []))
+        if bytes(packet[:8]) == kb.SET_PREFIX[:8] and packet[9:11] == b'\x07\x00' \
+                and not any(packet[12:]):
+            key, usage = packet[8], packet[11]
+            if usage == 0:
+                raise NotModelled('usage 0 (disable key) not measured')
+            if usage == key:
+                self.slots.pop(key, None)
+            else:
+                self.slots[key] = usage
+            return self._reply(0xE4, 0x08)
+        raise NotModelled(f'keyboard op {op:#04x}')
+
+    def drain(self, wait=0.0):
+        n, self.unsolicited = self.unsolicited, 0
+        return n
+
+
+class SimMouse:
+    """Wired R8: replays the measured read replies. No writes are modelled."""
+
+    def __init__(self, replies=None):
+        self.replies = {q: fixtures.mouse_reply(q) for q in fixtures.MOUSE}
+        self.replies.update(replies or {})
+        self.tx = []
+
+    def exchange(self, packet):
+        self.tx.append(bytes(packet))
+        for query in ms.QUERIES:
+            if packet == ms.request(query):
+                if query not in self.replies:
+                    raise NotModelled(f'mouse {query} not measured')
+                return self.replies[query]
+        raise NotModelled('mouse packet ' + bytes(packet[:8]).hex(' '))
+
+    def drain(self, wait=0.0):
+        return 0

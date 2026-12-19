@@ -1,0 +1,298 @@
+# Protocol notes from source reading
+
+> Lab notes, kept as recorded. "Operator" is the owner of the test devices; `~/8bitdo-retro-data/` is their local data folder. `keyboard_read.py`, `mouse_read.py` and the restore script named in older entries were the first versions of what is now `python3 -m retro`.
+
+## Wired keyboard measurements, 2026-12-19
+
+Operator confirmed selector OFF. Ran `python3 -B keyboard_read.py /dev/hidraw2 QUERY` separately in table order on `2dc8:5200` interface 2. Each side is 33 bytes, zero-filled after the bytes shown. No retries, switch packet, firmware or settings changes. Raw first replies in `~/8bitdo-retro-data/backups/keyboard-*/` (one private directory per query).
+
+| QUERY | TX | RX | Interpretation |
+|---|---|---|---|
+| volume | `52 89` | `54 89 02` | Level 2; physical effect untested |
+| flags | `52 88` | `54 88 00` | Flags zero |
+| profile | `52 80` | `54 80 00 00` | No profile name |
+| remaps | `52 81` | `54 81 00` | Empty |
+| macros | `52 82` | `54 82 00` | Empty |
+| red-b | `52 83 6C` | `54 83 6C 00` | Index echoed, type and value zero; physical B identification per upstream |
+
+Cross-check: TCT `67d4d36`, `8bitdo-cfg --device /dev/hidraw2 keyboard show` via Python entry point, with `os.write` limited to the exact `81 82 80 89 88` query sequence on the verified node. All five settings agreed. No physical button test. This is a baseline, not a restore file: **writing the empty name would reset the keyboard**. Re-read before any change. The reader saves only the first matching-format response and rejects unexpected reports; it does not assemble multi-part settings.
+
+## Approved wired writes, 2026-12-19
+
+One-shot Python helper `python3 -B run.py profile`, then `B`, then `A` (scratch only, not a shipped writer). On the same verified interface, each command saved and compared volume, flags, name, remap list, macro list and both individual slots before and after. Each write sent once, zero-padded to 33 bytes, acknowledged `54 E4 08`. Operator confirmed profile LED on before mapping.
+
+| Change | TX prefix | Read-back prefix |
+|---|---|---|
+| Omarchy | `52 70 0E 00 00 4F 00 6D 00 61 00 72 00 63 00 68 00 79` | `54 80 0E 00` + same UTF-16BE name |
+| B → F13 | `52 FA 03 0C 00 AA 09 71 6C 07 00 68` | `54 83 6C 07 00 68` |
+| A → F14 | `52 FA 03 0C 00 AA 09 71 6D 07 00 69` | `54 83 6D 07 00 69` |
+
+Final list `54 81 6C 07 6D 07`; no macros, flags zero, level 2. Private backups under `~/8bitdo-retro-data/backups/retro-{profile,B,A}-*/`. Keep the named profile by operator decision. No reset, unmap or reboot test. F14 is intended for WHORL; its desktop binding belongs in the Omarchy project.
+
+## Wired keyboard input, 2026-12-19
+
+`python3 -B run.py inspect` (scratch helper) and `cmp` matched all seven settings to the post-mapping backup. No rewrites. External Super Buttons are distinct from the built-in keys beside right Alt; they are not covered by this test.
+
+Two controlled 15 s `python3 -B -c` checks (`select`/`os.read`, read-only `/dev/hidraw1`, verified `2dc8:5200` interface 1). Desktop start/finish cues, only left Shift and F13/F14 transitions reported, no raw input saved. Tap and release left Shift, built-in red A, built-in red B, left Shift. Report `0x0C`, 17 bytes: modifier byte 1; usage bitmap starts at byte 2.
+
+- Heart LED found off: four reports, only the two Shift press/release pairs.
+- Operator switched heart LED on: eight reports, Shift → F14 → F13 → Shift, each pressed and released. Check profile activation before considering a rewrite. Keyboard 2.4 GHz test deferred by operator.
+
+## External Super Buttons on port A, 2026-12-19
+
+Operator identified rear jack A, wired `2dc8:5200`, Omarchy profile LED on. Scratch helper `python3 -B probe.py inspect`, `K1`, `watch`, `K2`, `watch` (one action per invocation). `52 83 74` and `52 83 75` initially echoed the slot with zero type/value. Compared nine replies before and after each approved write on interface 2. Private snapshots: `~/8bitdo-retro-data/backups/super-K{1,2}-*/`. Both 33-byte requests below were zero-padded and acknowledged `54 E4 08`.
+
+| Physical button | Slot | TX prefix | Read-back | Final interface 1 check |
+|---|---|---|---|---|
+| External A | K1 | `52 FA 03 0C 00 AA 09 71 74 07 00 6C` | `54 83 74 07 00 6C` | F17 down/up twice |
+| External B | K2 | `52 FA 03 0C 00 AA 09 71 75 07 00 6D` | `54 83 75 07 00 6D` | F18 down/up twice |
+
+K1 physically checked before K2. Final 14 s check used two separate notification cues, filtered F17/F18 transitions only, no raw input saved. Built-in `6C`/`6D` slots retained F13/F14: distinguish physical slot from target usage. Other jacks, wireless operation and unmapping untested.
+
+## Unintended report, 2026-12-19
+
+A scratch helper for the restore test had a bug: its read bodies omitted the `0x52` report ID. One output report was sent on wired `2dc8:5200` interface 2 (`/dev/hidraw2`): report ID `0x89` + 32 zero bytes. That ID is not in the interface's descriptor (only `0x51`, `0x52`, `0xB2` out). The keyboard replied `54 E4 09 00` (normal write ACK is `54 E4 08`), apparently a rejection. The helper stopped on the unexpected reply; nothing else was sent. A corrected read-only snapshot (`~/8bitdo-retro-data/backups/restore-inspect-*/`) matched the last known state exactly: volume 2, flags 0, name Omarchy, remaps `6C 6D 74 75` → F13/F14/F17/F18, no macros, `47` unmapped. Internal effects, if any, are not observable from these reads. Fix: helpers refuse any packet whose first byte is not `0x52` and print every packet in a dry run before first device use.
+
+## Unmap and restore test, 2026-12-19 (operator approved)
+
+Heart LED on, wired `/dev/hidraw2`, same node/descriptor guard. Scratch helper (one action per invocation): ten reads before (`52 89`, `88`, `80`, `81`, `82`, `83` for `47 6C 6D 74 75`), one write, require `54 E4 08`, the same ten reads after, compare. Snapshots in `~/8bitdo-retro-data/backups/restore-{map,unmap}-*/`.
+
+| Step | TX | Changed | Read-back | Interface 1 check (60 s, filtered) |
+|---|---|---|---|---|
+| Scroll Lock → F19 | `52 FA 03 0C 00 AA 09 71 47 07 00 6E` | remaps, slot `47` | `54 81 47 07 6C 07 6D 07 74 07 75 07`; `54 83 47 07 00 6E` | 4 × F19 down/up, no Scroll Lock |
+| Unmap: Scroll Lock → itself | `52 FA 03 0C 00 AA 09 71 47 07 00 47` | remaps, slot `47` | `54 81 6C 07 6D 07 74 07 75 07`; `54 83 47` + zeros | 2 × Scroll Lock down/up, no F19 |
+
+All ten 33-byte replies after the unmap are identical to those before the map (`cmp`, 10/10). **Measured: mapping a key to itself removes the remap** (previously per upstream TCT). The list is ordered by key index, not by write order. This gives a restore without the reset: for each key the backup lacks, self-map it; then rewrite backup mappings; then read back and diff. Not yet run: a multi-key restore from a saved backup, unmapping a Super Button slot, persistence across replug for the unmap.
+
+## Multi-key restore from a backup, 2026-12-19 (operator approved)
+
+Tool: the first restore script (now `python3 -m retro backup` / `restore`). `backup` reads volume, flags, name, remaps, macros and every remapped slot. `restore` reads the live state, plans self-maps for keys the backup lacks, then rewrites slots that differ, prints the packets, and sends them only with `--send`, after which it reads back and compares with the backup. It refuses a continued remap list, non-keyboard mapping types, macros, and differences in volume, flags or name. Heart LED on, K2 in port A, wired `/dev/hidraw2`.
+
+| Phase | TX (after `52 FA 03 0C 00 AA 09 71`) | Each ACK |
+|---|---|---|
+| Scramble | `47 07 00 6E`, `48 07 00 6F`, `6C 07 00 70`, `75 07 00 75` | `54 E4 08` |
+| Restore (planned by the tool, identical to the plan approved in advance) | `47 07 00 47`, `48 07 00 48`, `6C 07 00 68`, `75 07 00 6D` | `54 E4 08` |
+
+- After scramble: `47→F19, 48→F20, 6C→F21, 6D→F14, 74→F17, 75` unmapped. **Super Button K2 unmapped by self-map** (first time).
+- After restore: 11/11 replies identical to the backup (9 backup reads, plus slots `47` and `48` read back empty).
+- Interface 1 watch (60 s, filtered to F13, F18, Scroll Lock, F19, F20, F21): red B → F13, external B → F18, Scroll Lock → Scroll Lock, one press each; no F19/F20/F21.
+- Snapshots: `~/8bitdo-retro-data/backups/kb-{backup,scramble,restore}-*/`.
+- Replug, same day: cable unplugged and replugged (interface 2 seen gone and back on `/dev/hidraw2`), then a read-only `restore` dry run: plan 0 writes; all 9 replies byte-identical to the backup (`cmp`). The restored state persists across a power cycle by cable.
+- Not yet run: restore of non-keyboard mapping types or macros, other jacks, receiver, Bluetooth.
+
+## CLI restore on hardware, 2026-12-19 (operator approved)
+
+`python3 -m retro backup` (read-only), then the skill's `keyboard_slot_write.py map` (`52 FA 03 0C 00 AA 09 71 47 07 00 6E`, ACK `54 E4 08`). `python3 -m retro restore <backup>` dry run planned exactly one write, Scroll Lock → unmapped (`… 71 47 07 00 47`). `restore <backup> --send --yes` sent that one packet (no other write on the wire, reads printed before and after), result `identical_to_backup: true`, exit 0. A second dry run: nothing to do; `show keyboard`: Omarchy, B/A/K1/K2 = F13/F14/F17/F18. No physical key check this time; the same two packets were physically verified earlier the same day.
+
+## Wired R8 measurements, 2026-12-19
+
+`python3 -B mouse_read.py /dev/hidraw5 QUERY` on `2dc8:5205` interface 2. In order: `version edition left lift speed direction dpi-x dpi-y stage rate name-1 buttons-1 buttons-3 buttons-5 buttons-7`. No second name chunk needed (length zero). Each hidraw request had a leading zero and 64 wire bytes, op `01`. All 15 replies were 64 bytes with `21 class command 11`. Raw replies: `~/8bitdo-retro-data/backups/r8-*.bin`. Guarded `8bitdo-cfg --device /dev/hidraw5 mouse show` (TCT `67d4d36`, Python entry point) repeated only those exact packets once each and returned byte-identical replies. No settings or firmware writes.
+
+- Firmware 10.14 by TCT's app formula, edition 1 (N). Left-hand off, lift-off 1 mm, wheel speed 0, normal direction. Empty profile name did not prevent reads.
+- Both axes mask `3F`: 800, 1200, 1600, 2400, 3200, 6400 DPI. Active index 1 (1200). Rate table 250, 500, 1000, 2000, 4000, 8000 Hz, index 1 (500 Hz configured at first; later set to 1000 Hz, delivered rate measured below in "R8 report rate").
+- Positions 1–8: function IDs 2, 3, 5, 4, 255, 255, 32, 33. Per TCT: right click, middle click, forward, back, both right-side buttons disabled, wheel down and up. Positions 5/6 return internal indices 9/10. All macro switches zero. No physical button test or receiver configuration test.
+
+## Approved wired R8 writes, 2026-12-19
+
+Scratch helper `python3 -B run.py rate`, then `buttons`, then `inspect` with the project on PYTHONPATH. Same verified wired interface 2. Each packet below is zero-padded to 64 bytes on wire (prepend `00` for hidraw). Before and after every write, saved and compared the 15 reads above under `~/8bitdo-retro-data/backups/wired-{rate,buttons}-*/`. No retries.
+
+- `01 06 0D 04 06 ii 00 00 00 00 FA 00 F4 01 E8 03 D0 07 A0 0F 40 1F`, index `ii` in order `02`, `01`, `02` (1000 → 500 → 1000 Hz). ACK `21 06 0D 14` each time. At 500 Hz all 15 replies matched the original byte-for-byte. Confirmed rate table starts at payload offset 6 for writes vs 4 for reads.
+- `01 06 10 04 00 05 F3 00 00 00`, then `01 06 10 04 00 06 F4 00 00 00`, ACK `21 06 10 14` each. Positions 5/6 returned `09 F3` and `0A F4` (per TCT right-front F15, right-rear F16). No name write. Final diff: rate index and two function bytes only; DPI 1200, lift-off 1 mm.
+- Initial checks were inconclusive. Two 15-second checks of R8 interface 1 (`/dev/hidraw4`, Python select/read with HID usage filter `6A`/`6B`, second via scratch `buttons.py`) saw no F15/F16; second saw zero reports. No raw input saved. Subsequent `inspect` still matched all requested settings. Actual report cadence remains unmeasured.
+- After operator power cycle (2026-12-19), `lsusb -d 2dc8:` showed device 008 instead of 007. Repeated the 15 `mouse_read.py` queries above; all matched the pre-disconnect snapshot byte for byte. `backups/replug-unwkrzg7/reads.log` indexes the new replies.
+- After reconnect, `python3 -B -c` using `select` and `os.read` on the R8 only (hidraw3/4, interfaces 0/1) with desktop start cues: 20 s motion control saw movement throughout, 30 button transitions, no keyboard-interface reports. In a separate 12 s front-twice/rear-twice test, interface 0 report 1 byte 1 showed `10 00 10 00`, then `08 00 08 00` (hex); no interface 1 reports. These are ordinary mouse buttons 5 and 4, consistent with the default forward/back pair. Operator confirmed the thumb-side pair was pressed.
+- 2026-12-19, same `python3 -B -c` mouse-only check with a 15 s notification cue, non-thumb side front twice then rear twice. Interface 1 report 1: usage `6A` (F15) down/up twice, then `6B` (F16) down/up twice. No pointer button transitions. Both mappings work wired after reconnect with an empty profile name. No further writes or raw input storage.
+
+## R8 wireless input, 2026-12-19
+
+`lsusb -d 2dc8:` showed `5206` (bus 010 device 009), no `5205`. `sha256sum` matched both input descriptors to the receiver inventory. Same 15 s `python3 -B -c` check with read-only `select`/`os.read` on receiver interfaces 0/1 (`hidraw3/4` this session): motion detected, non-thumb front twice produced two F15 down/up pairs, rear twice produced two F16 down/up pairs. No pointer button transitions. No raw input saved or configuration commands sent. This verifies wireless output, not wireless configuration access, DPI or polling rate.
+
+## R8 report rate, 2026-12-19
+
+Read-only, no configuration packets. Scratch `poll_rate.py` opens the pointer interface (00, descriptor `05 01 09 02`, user ACL like the config node) with `O_RDONLY`, records arrival times only (no report contents), 20 s, operator moving the mouse in circles after a desktop cue.
+
+| Link | Endpoint | Configured | Reports in 20 s | Gap while moving (median, p10–p90) | Rate in full 100 ms windows |
+|---|---|---|---|---|---|
+| Wired `5205`, high-speed 480 Mbps | `ep_81` interrupt, bInterval 1 = 125 µs (host may poll at 8 kHz) | 1000 Hz | 20006 | 1000 µs, 997–1003 µs | median 1000/s, max 1010/s, 199 windows |
+| 2.4 GHz via receiver `5206`, high-speed 480 Mbps | `ep_81` interrupt, bInterval 2 = 250 µs (host may poll at 4 kHz) | 1000 Hz (set and read by cable; not readable through the receiver) | 8992 | 2000 µs, 1994–2005 µs | median 500/s, max 620/s, 178 windows |
+
+Wired, Linux delivers exactly the configured 1000 Hz. The 125 Hz lock reported on macOS (tobiasbarthold/8bitdo-r8-macos-fix, `docs/prior-art.md`) does not occur here.
+
+Through the receiver the mouse delivers **500 Hz**, not the 1000 Hz set by cable, and not the macOS 125 Hz either. Not measured, so not concluded: whether the 2.4 GHz link has its own rate setting, whether the receiver needs configuring (TCT lists `5206` as unsupported), or whether 500 Hz is a fixed wireless default. Finding out needs either a read through the receiver (no known request yet) or the vendor app on a capture rig (step 5).
+
+Follow-up the same day (operator approved one write and its revert): rate index set to `03` (2000 Hz) by cable with the measured packet `01 06 0d 04 06 03 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 40 1f`, ACK `21 06 0D 14`, only the rate reply changed among the 15 reads (`backups/r8-rate-*`).
+
+| Link | Configured | Reports | Gap (median, p10–p90) | Rate |
+|---|---|---|---|---|
+| Wired | 2000 Hz | 30012 in 15 s | 500 µs, 498–502 µs | median 2000/s |
+| Receiver | 2000 Hz | 9823 in 20 s | 2000 µs, 1995–2005 µs | median 500/s |
+
+**Measured: the rate set by cable governs the wired link only; the 2.4 GHz link stayed at 500 Hz at both 1000 and 2000 Hz.** Whether the wireless rate can be set at all, and how, is still open (receiver protocol or a vendor capture). Reverted by cable with `… 06 02 …` (ACK `21 06 0D 14`); all 15 replies afterwards byte-identical to those before the 2000 Hz write.
+
+A first draft of the one-off rate script put the write marker in the first byte (`04 06 0d 04 …`); its dry run showed the mismatch with the measured packet and nothing was sent. On the R8 every request starts `01`; the byte after the command is the mode (`01` read, `04` write). The script then refused any packet not equal to the measured template; `retro.mouse` docstring and test corrected (`b92fea2`).
+
+## Source survey
+
+Step 0b, 2026-11-29. The following is per upstream unless confirmed above.
+
+Sources, in `~/8bitdo-retro-data/upstream/`:
+
+| Checkout | Commit | Read |
+|---|---|---|
+| `8bitdo_linux` (ThatCrispyToast, "TCT" below) | `67d4d36`, 2026-11-05 | `docs/PROTOCOL.md`, `docs/REVERSE_ENGINEERING.md`, `docs/USAGE.md`, `eightbitdo/hidraw.py`, `retro87.py`, `r8mouse.py`, the device parts of `cli.py`, the bind and request checks of `server.py`, `tools/reverse/hid_capture.py`, `pyproject.toml` |
+| `8BitDoRetroKeyboardFlasher` (crackheadakira) | `87c1475`, 2026-03-19 | `SPEC.md`, `src/main.rs`, `src/flash.rs`, `src/packet.rs`, `Cargo.toml` |
+
+Cross-checked against two files fetched from GitHub and not kept: goncalor's `protocol.txt` (his own USB captures of the vendor app) and openbitdo's `dossiers/5205/mouse.toml` (static analysis of vendor app V1.37, never sent to hardware). TCT worked from vendor app v1.35.
+
+Not read: `usage_tables.py`, the web UI's HTML/JS, the tests, most of `server.py`, the Nix files.
+
+## Keyboard `2dc8:5200`, configuration
+
+Interface 2 (usage page `0x8C`). Request: output report `0x52` + 32 bytes, first byte is the command. Reply: input report `0x54` + 32 bytes, first byte echoes the command. A write is acknowledged with `54 E4 08`. goncalor's descriptor dump shows the same interface also declares output reports `0x51` and `0xB2` and input report `0xB1`.
+
+### Read-class requests
+
+Commands `0x80` to `0x89`. TCT and goncalor's captures agree on every one goncalor recorded.
+
+| Request (after `52`) | Reply (after `54`) | Agreement |
+|---|---|---|
+| `89` | `89 level`, volume level 1..5. TCT: what the level does physically is unknown | TCT only |
+| `88` | `88 flags`, "special feature" flags, meaning not documented | TCT only |
+| `80` | `80 len more` then the profile name, UTF-16BE, zero-terminated, up to 61 bytes over chunks. No profile: `80 00 00` and zeros | TCT; goncalor captured `80 10 00` + "profile1" and the empty form |
+| `81` | `81` then 30 bytes of `(key, 07)` pairs ending at key 0, with a "more" flag in the last byte; further chunks follow unasked | TCT; goncalor captured one-chunk and six-chunk replies |
+| `83 key` | `83 key type value…`. Type 7 keyboard `[modifier, usage, 0, 0]`, 12 consumer `[usage lo, hi, 0, 0]`, 1 mouse `[buttons, x, y, wheel, pan]` | TCT; goncalor captured type 7 |
+| `82` | `82` then 4-byte entries of keys that carry macros, ending at key 0 | TCT only |
+| `84 key` | macro name, chunked, UTF-16BE | TCT only |
+| `86 key` | macro data, chunked, up to 609 bytes | TCT only |
+
+Key index is the HID keyboard usage of the physical key. Extra indices per TCT: red A = 109, red B = 108 (goncalor's capture uses `6c` for "B super key", which matches), Super Buttons K1..K8 = 116, 117, 114, 115, 112, 113, 110, 111. TCT's own limits list says the Super Button port order comes from the vendor app and is unverified on hardware.
+
+### Write-class requests (not before step 3)
+
+`70` profile name, `74` macro name, `76` macro data, `77` clear macro, `78` feature flags, `79` volume, `7B` "switch report extra", `FA 03 0C 00 AA 09 71 key type value` set mapping. Mapping a key to itself removes the remap; an all-zero keyboard value disables the key.
+
+### Hazards found by reading
+
+- **An empty profile name is the factory reset.** `52 70 00 00` clears remaps, macros and the name. TCT documents it as the app's reset; goncalor captured the same bytes as "delete/reset profile". In `8bitdo-cfg` the `keyboard reset` subcommand asks for `--yes`, but `keyboard profile-name ""` sends the identical packet with no guard, and so does the web UI's name action with an empty field.
+- **Restoring a dump is not a pure inverse.** `keyboard apply` writes the dump's name first. A dump taken with no profile name therefore starts its own restore with a reset. Apply also does not remove remaps that are absent from the file, and skips feature flags when they are 0. A restore procedure for step 3 has to be: read current, unmap what the backup does not have, then write the backup, then read back and diff.
+- **`52 76 FF` is a write-class packet the vendor app sends before reading.** goncalor captured it ("attention?", acknowledged with `E4 08`, sometimes answered `54 8A 07 01`); TCT names it "switch report" and does not send it before its own reads. What it switches is unknown. First contact uses the read-class commands without it.
+- **The config interface may carry key events.** TCT has a `keyboard listen` subcommand that prints raw vendor input reports and labels type 7 as a key press report. Until measured, reading that interface for more than a request/reply is treated like a capture under the keystroke rule.
+- **goncalor: timing matters** ("some things work only if less than x time passes between messages"), and remaps written while the profile is inactive are not stored.
+- **Auto-detection also matches the receiver `5201`**, which TCT lists as untested. Pass the hidraw node explicitly.
+- Reads are retried up to 3 times and writes up to 2 when no reply arrives.
+
+## Keyboard firmware channel
+
+Same interface 2, output report `0xB2`, input report `0xB1`, 32 bytes. Framing per the flasher: `B2 AA 55|56 length ~length sequence command payload…`.
+
+| Command | Flasher's name | Notes |
+|---|---|---|
+| `60` | query device info | Reply carries the string `TL 8BiDo` and a version such as `1.3.6r`, in two reports. goncalor independently captured exactly `B2 AA 55 03 FC 01 60 60` from the vendor app and guessed "report firmware version" |
+| `61` | get capabilities | |
+| `62` | enter DFU mode | |
+| `63` | confirm ready | `SPEC.md`: the reply "signals the device has erased flash and is ready to receive firmware data" |
+| `64` | data, 16 bytes per packet with a 2-byte checksum trailer | |
+| `65` | commit | |
+| `66` | reboot | |
+| `F2` | debug log | added in the last commit, "found in reverse-engineered firmware" |
+
+### Hazards found by reading
+
+- **`--handshake` is not a connectivity test.** `main.rs` runs all four handshake steps, `60` to `63`, and then exits. That includes "enter DFU mode" and the step after which the spec says flash has been erased, and nothing is sent afterwards to leave that state. `--debug-log` runs the same four steps first. Whether erase happens at `63` or at the first data packet is not settled by the spec (it says both). Either way these flags are firmware writes under this project's rule.
+- **The image is barely checked.** The flasher requires only the `KNLT` marker at offset 8. It does not verify the CRC, the size field, or that the file is complete. The device identity string is checked only after all four handshake steps.
+- **Spec and source disagree** on reading during transfer (spec: sampled every 100 chunks; source: a 200 ms read after every chunk). The spec itself says the source is the truth.
+- **If the commit is not acknowledged, no reboot is sent** and the tool exits. What state the keyboard is in then is not described.
+- **Version numbering is unexplained.** Upstream saw `1.3.6r` on the wire and in the decompiled image; the vendor support page lists v1.72. Whether these are two schemes or two very different firmware ages is unknown.
+
+Candidate for the first firmware-channel read, in step 8 and only with the operator's approval of the exact bytes: command `60` alone. It is the one firmware-channel packet seen on the wire by two independent people, and one of them saw the vendor app send it by itself. It is still on the channel one upstream calls a bootloader jump.
+
+## Mouse `2dc8:5205`, configuration
+
+Interface 2 (usage page `0xFF00`), 64-byte reports with no report id. Request: `01 class command op payload…`; op 1 reads, op 4 writes. Reply by cable: `21 class command status payload…`; status has the op's bit set on success (`11` for a read per TCT). Class 6 is configuration, class 4 device info. Through the `5206` receiver the reply starts `01` instead of `21` (openbitdo); TCT does not support the receiver.
+
+**Read and write differ by one byte.** The same command number reads with op `01` and writes with op `04`.
+
+### Read requests
+
+Offsets are into the reply payload, which starts at reply byte 4.
+
+| Request | Reply payload | Agreement |
+|---|---|---|
+| `01 04 04 01 00` | version info; the vendor app shows `payload[8].payload[14]` | TCT, from the app's device detection code. Not in the openbitdo dossier |
+| `01 06 25 01` | edition at `payload[3]`: 0 Xbox, 1 N, 3 C64, 7 Forest, 8 GoW | TCT only |
+| `01 06 1C 01 00 00 0A 00`, then `… 2A 00` | profile name, two 10-byte chunks, UTF-16BE (10 characters). An empty name means no profile; the vendor app then reads nothing else | both |
+| `01 06 27 01` | left-hand mode, 0/1 | both |
+| `01 06 26 01` | lift-off, 1 or 2 mm | both |
+| `01 06 24 01` | wheel speed, 0..14 | both |
+| `01 06 23 01` | wheel direction, 0/1 | both |
+| `01 06 28 01 axis` | `axis, enable mask, 6 × u16` DPI values (50..26000). Axis 0 X, 1 Y | both |
+| `01 06 12 01` | active DPI stage in the second payload byte | both |
+| `01 06 0D 01` | `count, current, 2 bytes, 6 × u16` rates in Hz | both |
+| `01 06 14 01 09 first 02` | two 6-byte entries: macro switch, index byte, u32 function. The vendor app asks for first = 1, 3, 5 | both |
+| same with first = 7 | wheel-towards and wheel-away entries | TCT only, found on hardware; the vendor app never sends it |
+| `01 06 0F 01 01 00 button`, `… 04 button part`, `… 02 00 00 first n` | macro header, name, records | both |
+
+### Write requests (not before the first mouse write)
+
+Same commands with op 4, plus `10` set button `[macro switch, index, u32 function]`, and the reset below.
+
+### Where the two derivations disagree
+
+| Point | openbitdo (static, V1.37) | TCT (V1.35 + hardware) |
+|---|---|---|
+| Factory reset | class **1**, command `33`, op 4 | class **6**, command `33`, op 4 (it sends every write through its class-6 helper) |
+| Button table | positions 1 to 6 | 8 entries; 5/6 are the right-side buttons, disabled from the factory; 7/8 are the wheel directions |
+| Macro cycles `FFFF` | repeats while the button is held | loops until another mouse button is pressed, does not stop on release (firmware 10.14) |
+| Polling-rate write | table read at byte 4 and written at byte 6; cannot tell without hardware whether that is right | writes at byte 6 "as the official DLL sends", verified by round-trip |
+
+The reset is a destructive command with disputed bytes. It is not sent from this project until seen in a capture of the vendor app.
+
+### Hazards found by reading
+
+- TCT's own protocol note says the button entry with the macro switch must be written *before* the macro, or the switch reads back 0. Its `mouse apply` (JSON restore) writes macros first and buttons last. By its own note a restore would leave macros switched off. Untested here; a restore in this project re-reads and diffs.
+- `mouse apply` does not reset buttons or macros that are absent from the file.
+- A request with no reply is repeated up to 3 times, writes included.
+- The profile name is only stored when both chunks are written (TCT, hardware).
+- The firmware-update interface 3 (`0xFF0B`, Realtek HID DFU) is not touched by `8bitdo-cfg`. Nothing is known about its packets here.
+
+## What "verified on hardware" covers upstream
+
+TCT states every command was exercised with a write, read-back and restore on scratch targets (the keyboard's Scroll Lock key, a mouse side button), on mouse firmware 10.14. Its own limits: cable only; Super Button port order unverified; keyboard volume effect unknown; keyboard firmware version not readable on the config channel. Edition of the mouse it used is not stated. A read-back proves a write landed, not what it controls; TCT says so itself and used input-report capture to pin down the mouse button table.
+
+## How `8bitdo-cfg` behaves as a program
+
+- Python 3.11+, no dependencies. Talks to `/dev/hidrawN` directly, found through `/sys/class/hidraw`. No network access in the modules read. The web UI binds `127.0.0.1:8765`, checks the Host header, and requires a custom header on POST.
+- Read-only subcommands by the code path read: `list` (sysfs only, sends nothing), `keyboard info`, `keyboard show`, `keyboard dump`, `mouse info`, `mouse show`, `mouse dump`. `mouse show` also reads button positions 7/8. Everything else writes.
+- `udev --install` calls `sudo tee` into `/etc/udev/rules.d/` and reloads udev, unless it finds an existing rule that grants access. On this host it should find Steam's rule and do nothing. It is not needed and not run.
+- `ui` opens a browser and exposes every write, including both resets, behind buttons.
+
+## First contact, proposed
+
+For steps 2 and 4. Each request is printed before it is sent, one at a time, with the reply saved raw under `~/8bitdo-retro-data/`. A reader for this refuses anything but report `0x52` with a command in `0x80`..`0x89` on the keyboard, and anything but op `01` on the mouse.
+
+Keyboard, cable, power switch off, hidraw node of interface 2 given explicitly:
+
+1. `52 89`. Smallest reply, one value. Confirms the channel answers at all.
+2. `52 88`.
+3. `52 80`. Expect `54 80 00 00` on a new keyboard.
+4. `52 81`, `52 82`. Expect empty lists on a new keyboard.
+5. `52 83 key` for one key. Whether an unmapped key answers with itself or with zeros is not documented.
+
+Mouse, cable, hidraw node of interface 2:
+
+1. `01 04 04 01 00`. Version.
+2. `01 06 25 01`. Expect edition 1 for the N Edition; a first test of whether that unit matches upstream's.
+3. The one-byte settings, DPI, stage, rate, name.
+4. Buttons with first = 1, 3, 5.
+5. Buttons with first = 7: only after the above match, since the vendor app never sends it.
+
+Then compare with `8bitdo-cfg keyboard show` and `mouse show` run from the checkout, which should print the same values.
+
+## Questions only hardware answers
+
+- The six wired reads above worked without `52 76 FF` (2026-12-19).
+- Does the keyboard answer on the config interface with the power switch in a wireless position, and through the receiver?
+- What are the keyboard's feature flags and the unsolicited `54 8A 07 01`?
+- Wired N Edition returned edition 1, firmware 10.14 and eight button entries (2026-12-19). What differs through the receiver?
+- Which reset bytes does the vendor app send to the mouse?
+- What does the keyboard report for command `60`, and how does that version relate to v1.72?

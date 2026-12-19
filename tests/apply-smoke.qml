@@ -1,0 +1,123 @@
+import QtQuick
+import Quickshell
+import qs.Commons as C
+
+// Offscreen Apply walk-through against tests/sim_reader.py (no hardware).
+ShellRoot {
+  id: root
+  property int phase: 0
+  property string out: Quickshell.env("RETRO_OUTPUT")
+  FloatingWindow {
+    implicitWidth: 500
+    implicitHeight: 900
+    color: C.Color.background
+    Rectangle {
+      id: frame
+      color: C.Color.popups.background
+      border.color: C.Color.accent
+      width: 440
+      height: view.implicitHeight + 40
+      anchors.centerIn: parent
+      Loader {
+        id: view
+        x: 20; y: 20
+        width: 400
+        source: Quickshell.env("RETRO_DECK")
+      }
+    }
+  }
+  function capture(name) {
+    frame.grabToImage(function(image) {
+      if (!image.saveToFile(root.out + "/" + name + ".png")) throw Error("image capture")
+      console.log("SAVED", name)
+      root.phase++
+    })
+  }
+  function fail(what) { console.log("RETRO_FAIL", what); Qt.quit() }
+  Timer {
+    interval: 400
+    repeat: true
+    running: true
+    onTriggered: {
+      const d = view.item
+      if (!d || d.busy || root.phase % 2) return
+      console.log("STEP", root.phase, d.mode, d.note)
+      if (root.phase === 0) {
+        if (d.connection !== "wired" || d.links.mouse !== "receiver") return root.fail("scan")
+        d.run("keyboard")
+        root.phase = 2
+      } else if (root.phase === 2) {
+        if (!d.details || d.details.slots.join() !== "14,13,17,18" || d.canApply) return root.fail("read")
+        d.chosen = 1
+        d.preview(14)
+        if (!d.conflict || d.canApply) return root.fail("conflict blocks apply")
+        d.clearDraft()
+        d.chosen = 0
+        d.preview(15)
+        if (!d.canApply || d.plan) return root.fail("can apply")
+        d.requestPlan()
+        root.phase = 4
+      } else if (root.phase === 4) {
+        if (!d.plan || d.plan.length !== 1 || d.plan[0].packet !== "52 fa 03 0c 00 aa 09 71 6d 07 00 6a")
+          return root.fail("plan " + JSON.stringify(d.plan) + " " + d.note)
+        root.phase++
+        root.capture("plan")
+      } else if (root.phase === 6) {
+        d.preview(16)            // a draft change drops the plan
+        if (d.plan) return root.fail("plan survives draft change")
+        d.preview(15)
+        d.requestPlan()
+        root.phase = 8
+      } else if (root.phase === 8) {
+        if (!d.plan) return root.fail("replan")
+        d.confirmApply()
+        root.phase = 10
+      } else if (root.phase === 10) {
+        if (!d.details || d.details.slots.join() !== "15,13,17,18" || d.dirty || !d.note.startsWith("Written"))
+          return root.fail("applied " + d.note)
+        root.phase++
+        root.capture("written")
+      } else if (root.phase === 12) {
+        // stale view: the popup still shows A = F15; pretend it showed F14
+        d.details = {profile: "Omarchy", slots: [14, 13, 17, 18]}
+        d.clearDraft()
+        d.preview(16)
+        d.requestPlan()
+        root.phase = 14
+      } else if (root.phase === 14) {
+        if (d.plan || d.note !== "Not written: changed since read.") return root.fail("stale " + d.note)
+        root.phase++
+        root.capture("refused")
+      } else if (root.phase === 16) {
+        d.run("keyboard")
+        root.phase = 18
+      } else if (root.phase === 18) {
+        if (!d.details || d.details.slots.join() !== "15,13,17,18") return root.fail("reread")
+        d.requestUndo()
+        root.phase = 20
+      } else if (root.phase === 20) {
+        if (!d.plan || d.mode !== "undoplan" || d.plan.length !== 1 || d.plan[0].pair !== "6d:6a:69"
+            || d.plan[0].packet !== "52 fa 03 0c 00 aa 09 71 6d 07 00 69") return root.fail("undo plan " + d.note)
+        root.phase++
+        root.capture("undo-plan")
+      } else if (root.phase === 22) {
+        d.confirmApply()
+        root.phase = 24
+      } else if (root.phase === 24) {
+        if (!d.details || d.details.slots.join() !== "14,13,17,18" || !d.note.startsWith("Restored"))
+          return root.fail("undone " + d.note)
+        root.phase++
+        root.capture("undone")
+      } else if (root.phase === 26) {
+        d.requestUndo()
+        root.phase = 28
+      } else if (root.phase === 28) {
+        if (d.plan || d.note !== "Not written: nothing to undo.") return root.fail("second undo " + d.note)
+        d.selectDevice("mouse")
+        if (d.canApply) return root.fail("mouse apply")
+        console.log("RETRO_PASS")
+        Qt.quit()
+      }
+    }
+  }
+}
