@@ -56,16 +56,15 @@ Shows both devices, reads their settings over USB, and lets you assign F13–F24
 
 **Apply** shows the exact packets and asks for confirmation; it then backs up the current assignments, writes, and reads back. **Undo last Apply** restores that backup through the same confirmation.
 
-Install (copies one folder into your Omarchy config; nothing system-wide):
+Install (clones this repository into `~/.config/omarchy/plugins/`; nothing system-wide):
 
 ```sh
-pkg=$(python3 -B build_plugin.py)                  # builds the plugin under build/
-omarchy plugin validate "$pkg"
-cp -r "$pkg" ~/.config/omarchy/plugins/
-omarchy plugin enable spaghetticodez.8bitdo-retro
+omarchy plugin add https://github.com/spaghetticodez/8bitdo-retro --enable
 ```
 
-After updating an installed copy, run `omarchy restart shell`: the shell does not reload changed QML in local plugins. To uninstall: `omarchy plugin disable spaghetticodez.8bitdo-retro`, then delete `~/.config/omarchy/plugins/spaghetticodez.8bitdo-retro`.
+Update with `omarchy plugin update spaghetticodez.8bitdo-retro`. If the popup still looks unchanged afterwards, run `omarchy restart shell`. Remove with `omarchy plugin remove spaghetticodez.8bitdo-retro`; backups in `~/.local/state/8bitdo-retro/` are kept and can be deleted by hand.
+
+The popup runs `reader.py` with the system Python (`/usr/bin/python3`) and needs the same device access as the CLI (see [Requirements](#requirements)). It makes no network connections.
 
 ## Safety
 
@@ -90,8 +89,8 @@ python3 -B tests/apply-smoke.py              # popup Apply/Undo, offscreen again
 | Path | |
 |---|---|
 | `retro/` | library and CLI: `hid` (discovery, device checks, transport), `keyboard`, `mouse`, `sim` (simulators), `fixtures` (measured replies) |
-| `plugin/` | Omarchy bar widget (QML) and its helper `reader.py` |
-| `build_plugin.py` | assembles the plugin with its own copy of `retro/` |
+| `manifest.json`, `RetroWidget.qml`, `Deck.qml`, `i18n/`, `reader.py` | the Omarchy plugin (the repository root is the plugin folder); `reader.py` is its helper and uses `retro/` |
+| `tests/` | unit tests, offscreen popup smoke tests, `build_package.py` (copies only the plugin's runtime files, for the smoke tests) |
 | `docs/protocol-notes.md` | wire-level measurements, hazards, and how each was tested |
 | `docs/devices.md` | USB IDs, interfaces, descriptors; what is and is not measured |
 | `docs/apply.md` | design and threat review of the popup's Apply and Undo |

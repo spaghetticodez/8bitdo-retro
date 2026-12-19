@@ -1,11 +1,11 @@
-"""Assemble an allowlisted plugin folder, never install or replace one."""
+"""Test helper: copy only the plugin's runtime files into build/ (no tests, docs or CLI). Never installs."""
 import json
 from pathlib import Path
 import shutil
 import tempfile
 
-repo = Path(__file__).resolve().parent
-src = repo / 'plugin'
+repo = Path(__file__).resolve().parent.parent
+src = repo
 name = json.loads((src / 'manifest.json').read_text())['id']
 if name != 'spaghetticodez.8bitdo-retro':
     raise ValueError('unexpected id')

@@ -1,6 +1,6 @@
 """Test-only stand-in for the popup's reader.py: the real reader logic over retro.sim.
 
-Never shipped: build_plugin.py does not copy it. The smoke test puts it in a throwaway package
+Never loaded by the installed plugin. The smoke test puts it in a throwaway package
 copy as reader.py, next to the real one renamed reader_real.py. The simulated keyboard's
 slots persist in RETRO_SIM_STATE between helper calls; every packet is appended to RETRO_SIM_TX.
 """

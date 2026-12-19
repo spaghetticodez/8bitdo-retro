@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 repo = Path(__file__).resolve().parent.parent
-pkg = Path(subprocess.run([sys.executable, '-B', str(repo / 'build_plugin.py')], check=True,
+pkg = Path(subprocess.run([sys.executable, '-B', str(repo / 'tests' / 'build_package.py')], check=True,
                           capture_output=True, text=True).stdout.strip())
 work = Path(tempfile.mkdtemp(dir=os.environ.get('TMPDIR'), prefix='retro-apply-'))
 test_pkg = work / 'pkg'
