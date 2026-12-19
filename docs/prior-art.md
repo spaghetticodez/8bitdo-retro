@@ -63,3 +63,11 @@ The first pass missed these. They are the closest prior art to this project.
 ## How the survey was run
 
 `gh search repos` with the queries `8bitdo linux`, `8bitdo retro`, `8bitdo R8`, `8bitdo flasher` and `8bitdo 85HE in:name,description,readme`, plus `gh search code` for `idProduct 5205 2dc8`. Each of those returns at least one of the second-pass repos. The first pass used `8bitdo`, `8bitdo mouse`, `8bitdo keyboard` and two code searches, and found neither. Repeat the survey before step 6; the closest prior art was three weeks old when found.
+
+## Firmware research pass, 2026-12-19
+
+| Source | Licence | What it gave | Use here |
+|---|---|---|---|
+| Daniel Skowroński, "8BitDo Mechanical Numpad firmware hackability" (skowronski.tech, 2025-05-24) | blog post | Retro Numpad: Telink TLSR8271, unpopulated 10-pin debug header J22, vendor updater reads flash back and rewrites changed blocks (prefix `0x8105`, a different protocol from the keyboard's `0xB2`), server type lookup | Read for facts; recovery lead for the TLSR827x family |
+| pvvx/TLSRPGM | no SPDX licence detected | Telink single-wire (SWS) programmer: read/write flash, chip info; tested on 825x/826x, claims all TLSR82xx | Candidate keyboard backup/recovery tool; not run, nothing bought |
+| fwupd/8bitdo-firmware (`9163532`) | script GPL-3.0-or-later | Server endpoint and `Type` enumeration | Read for facts; our own enumeration script written from the protocol, nothing copied |

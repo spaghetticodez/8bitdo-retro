@@ -71,6 +71,47 @@ Two independent readings of the vendor app (openbitdo, ThatCrispyToast) agree on
 | The mouse updates through Realtek HID DFU on its interface 3. No Linux tool for it is known | ThatCrispyToast `REVERSE_ENGINEERING.md` |
 | The browser tool at web.8bitdo.com lists controllers only | page opened 2026-11-29 |
 
+## Firmware research, 2026-12-19 (read-only; nothing sent to either device)
+
+**Vendor server inventory.** `POST http://dl.8bitdo.com:8080/firmware/select` with header `Type: N`, one request every 0.3 s from 1 until five consecutive empty replies (stopped at 119; 98 types with firmware). Raw replies kept locally. The types for these devices:
+
+| Type | Server name | Versions offered (date) |
+|---|---|---|
+| 61 | Retro Keyboard | 1.77 (2024-05-14), 1.72 (2024-02-02), 1.46 "factory" (2023-09-21) |
+| 62 | Retro Keyboard Receiver | 1.04, 1.03, 1.00 "factory" |
+| 84 | Retro Mouse | 11.03 (2026-01-07, "optimized scroll wheel performance"), 10.14 (2025-06-16) |
+| 85 | Retro Mouse Adapter | 10.14 (2025-06-16) |
+
+Also listed: 73 Retro Numpad, 80/81 Retro 87 Keyboard X (+ adapter), 82/83 Retro Keyboard 108 (+ adapter), 88 Retro Keyboard UK. Which type the vendor app uses for this `5200` unit was not observed; "Retro Keyboard" is the match by name and by image contents below.
+
+**Images, fetched twice.** All nine images of types 61, 62, 84 and 85 were downloaded in two passes; both passes byte-identical for every file, and every size equals the server's `fileSize`. The server's `md5` field matches none of them, not even with header or trailer bytes trimmed or over the file name; what it covers is unknown, so it is not used as a check. Both passes came over the same plain-HTTP path, so identical bytes show a stable download, not authenticity.
+
+| Type | Name | Version | Bytes | sha256 |
+|---|---|---|---|---|
+| 61 | Retro Keyboard | 1.77 | 113092 | `6aeff447fd93a68631d78530072e6719c21c9876c49b7b85c7ef8201b65aa185` |
+| 61 | Retro Keyboard | 1.72 | 112900 | `96b78badd8675661fc30b48fb5a58cad3fc3e9cbb74faa96d7db0e87299b5f32` |
+| 61 | Retro Keyboard | 1.46 | 113236 | `337da4e78dbc3b1d7d4eb6205e1f11302e0cd276100c5286f237491f6c987c4f` |
+| 62 | Retro Keyboard Receiver | 1.04 | 28132 | `e134c48d16e627b9205147a1b8ba8822496c38a5c8f56f485cee42aa4ea5361d` |
+| 62 | Retro Keyboard Receiver | 1.03 | 27908 | `ce5c3aa8af6c69c040cfe0c30d428d2f1bf985eec4b720ec11614ec4f655be84` |
+| 62 | Retro Keyboard Receiver | 1.00 | 27524 | `9750915d7de24144cf5686e631f2e6046b36ebc096623c7b05a0efb5ef79ec37` |
+| 84 | Retro Mouse | 11.03 | 254749 | `291487553daca8a160a6bbd17be2acff9006363ba43d59edb84bd8e3187f6af4` |
+| 84 | Retro Mouse | 10.14 | 250816 | `5ff9ce750355435412df7ea9a553ce88147ff78244a63c8ff41ba2d8a62c29c8` |
+| 85 | Retro Mouse Adapter | 10.14 | 166114 | `aaab9f21308492d413e3294d63e1caee3f3f3c9a29055a220eab50b927da6b52` |
+
+**Keyboard and receiver images (measured).** All six match the Telink OTA layout described by the flasher upstream: `KNLT` at offset 8, little-endian size at offset 24 equal to the file length, and a CRC32 without final XOR over everything but the last 4 bytes equal to those bytes. They are unencrypted (readable strings such as `blehid_nvram_init…`). Each keyboard image carries its version as a string in the form `1.7.7r` (1.77), `1.7.2r`, `1.4.6r`; the `1.3.6r` that the flasher's info reply returned on upstream's unit is therefore firmware 1.36, older than anything the server offers. The CRC proves the files are internally intact, not that they are genuine.
+
+**Mouse and adapter images (measured).** A different container (header starts `00 00 0f 00 01 …`; no `KNLT`; no CRC32 at the end). Readable debug strings (`SPIC… Clock > 40MHZ`, `ppt_dump_nonzero_reg`, USB OTG register names) fit a Realtek SoC as upstream suggests; the chip is not named.
+
+**Running versions.**
+- Mouse: 10.14 (measured over the config interface). The server offers that exact version, so a copy of the running firmware is secured (type 84 v10.14 above). Newer: 11.03.
+- Keyboard: not read. USB descriptors carry no version (`bcdDevice` 1.00, no serial). The only known version read is the flasher's first handshake packet on report `0xB2` (`B2 AA 55 03 FC 01 60 60 00 …`, per upstream `SPEC.md`), which stays gated (`0xB2` rule). Inference only: 1.77's release notes add "configuration support for F13 to F24 keys", and this keyboard stores and emits F13–F24 mappings, so it most likely already runs 1.77, the newest version.
+
+**Recovery paths (not tested; nothing opened).**
+- Keyboard: Telink TLSR827x family (TLSR8273 per upstream). Telink chips have a single-wire debug interface (SWS) that can read and write the whole flash. Open-source programmer: pvvx/TLSRPGM (a TLSR8253 module plus a USB-serial adapter); it claims to work with "all types of TLSR82xx chips", but its tested list covers 825x/826x, not 827x. Telink's own Burning and Debugging Tool with a Telink EVK is the vendor route. The Retro Numpad (TLSR8271, same family) has an unpopulated 10-pin debug header J22 per Skowroński's write-up; whether this keyboard's board has one, and whether its flash is read-protected, is unknown. A full-flash read over SWS would be both the firmware backup and the recovery path. Requires opening the keyboard.
+- Mouse: no Linux tool and no public information on the Realtek DFU packets or a boot/recovery mode. No recovery path known.
+
+**Consequences.** No flash is planned: the keyboard most likely needs none, and the mouse update (11.03, scroll wheel) has no Linux route and no known recovery path. The vendor app on Windows remains the only update route for either device.
+
 ## Firmware backup
 
 The operator wants a backup of each device's firmware before anything is updated (2026-11-29). What is known:
