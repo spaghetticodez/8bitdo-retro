@@ -52,6 +52,23 @@ class Undo(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'nothing to undo'):
             r.plan_undo(s, self.root)
 
+    def test_drain_timeout_counts_ack_and_stops_batch(self):
+        class Flood(sim.SimKeyboard):
+            def drain(self, wait=0.15):
+                if self.tx[-1][1] == 0xFA:
+                    raise TimeoutError('drain')
+                return 0
+
+        s = Flood()
+        result = r.apply_keyboard(s, ['A:14:15', 'B:13:16'], self.root)
+        self.assertFalse(result['applied'])
+        self.assertEqual(len(writes(s)), 1)
+        self.assertEqual(result['written'], 1)
+        result = r.apply_undo(s, Path(result['backup']).name, ['6d:6a:69'], self.root)
+        self.assertFalse(result['restored'])
+        self.assertEqual(result['written'], 1)
+        self.assertEqual(len(writes(s)), 2)
+
     def test_no_backup(self):
         with self.assertRaisesRegex(ValueError, 'no backup'):
             r.plan_undo(sim.SimKeyboard(), self.root)

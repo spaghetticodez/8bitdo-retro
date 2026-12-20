@@ -7,7 +7,10 @@ removes the remap (measured 2026-12-19). Name, macro, flag, volume, switch-repor
 firmware packets cannot be built here.
 """
 import json
+import os
 from pathlib import Path
+import re
+import stat
 import time
 
 REPORT, REPLY = 0x52, 0x54
@@ -102,6 +105,7 @@ class Keyboard:
 
     def __init__(self, transport, strict=True):
         self.t, self.strict = transport, strict
+        self.acknowledged = 0
 
     def _settle(self):
         if self.strict and self.t.drain():
@@ -126,9 +130,37 @@ class Keyboard:
         reply = self.t.exchange(set_request(key, usage))
         if reply[:3] != ACK:
             raise ValueError(f'no 54 E4 08 (got {reply[:4].hex(" ")}); stopping')
+        self.acknowledged += 1  # A failed drain cannot undo the ACK.
         self.t.drain()
         time.sleep(0.05)
         return reply
+
+
+def _backup_file(directory, name, limit):
+    # Pin the opened file for both checks and reads. A FIFO must not block open.
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY,
+                 dir_fd=directory)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError('invalid backup file')
+        data = os.read(fd, limit + 1)
+        if len(data) != info.st_size:
+            raise ValueError('backup file changed or incomplete')
+        return data
+    finally:
+        os.close(fd)
+
+
+def _slot_manifest(pairs):
+    slots = {}
+    for name, usage in pairs:
+        if not re.fullmatch('[0-9a-f]{2}', name) or name == '00' or int(name, 16) in slots:
+            raise ValueError('invalid or duplicate slot')
+        if usage is not None and (type(usage) is not int or not 1 <= usage <= 255):
+            raise ValueError('invalid usage')
+        slots[int(name, 16)] = usage
+    return slots
 
 
 class State:
@@ -144,9 +176,39 @@ class State:
 
     @classmethod
     def load(cls, folder):
-        folder = Path(folder)
-        raw = {p.stem: p.read_bytes() for p in folder.glob('*.bin')}
-        slots = {int(k, 16): u for k, u in json.loads((folder / 'slots.json').read_text()).items()}
+        # The configured root may be a symlink, never the snapshot or its files.
+        directory = os.open(Path(folder), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            manifest = _backup_file(directory, 'slots.json', 4096)
+            try:
+                slots = json.loads(manifest.decode('utf-8'), object_pairs_hook=_slot_manifest)
+            except RecursionError as exc:
+                raise ValueError('nested backup manifest') from exc
+            if not isinstance(slots, dict):
+                raise ValueError('invalid backup manifest')
+
+            # At most five fixed reports and one per nonzero byte-sized key.
+            requests = {name: read_request(READS[name]) for name in FIXED}
+            requests.update({f'slot-{k:02x}': read_request(READS['slot'], k) for k in slots})
+            expected = {f'{name}.bin' for name in requests} | {'slots.json'}
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if entry.name not in expected:
+                        raise ValueError('unexpected backup entry')
+                    expected.remove(entry.name)
+            if expected:
+                raise ValueError('incomplete backup')
+            raw = {}
+            for name, packet in requests.items():
+                reply = _backup_file(directory, f'{name}.bin', 33)
+                check_reply(packet, reply)
+                raw[name] = reply
+        finally:
+            os.close(directory)
+
+        if (set(remap_keys(raw['remaps'])) != {k for k, u in slots.items() if u is not None}
+                or any(slot_target(raw[f'slot-{k:02x}']) != u for k, u in slots.items())):
+            raise ValueError('backup reports disagree with manifest')
         return cls(raw, slots)
 
 

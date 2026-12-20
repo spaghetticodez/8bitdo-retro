@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import select
+import time
 
 SYSFS = Path('/sys/class/hidraw')
 # kind: (wired product id, receiver product id)
@@ -93,12 +94,19 @@ class Hidraw:
         return os.read(self.fd, 256)
 
     def drain(self, wait=0.15):
-        """Read and discard pending reports; return how many there were."""
-        n = 0
-        while select.select([self.fd], [], [], wait)[0]:
-            os.read(self.fd, 256)
-            n += 1
-        return n
+        """Require a full quiet interval within one second and under 32 reports."""
+        deadline = time.monotonic() + 1.0
+        for n in range(32):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if not select.select([self.fd], [], [], min(wait, remaining))[0]:
+                if remaining >= wait:
+                    return n
+                break  # A shortened wait cannot establish silence.
+            if not os.read(self.fd, 256):
+                raise OSError('device closed during drain')
+        raise TimeoutError('report drain limit reached; no retry')
 
     def close(self):
         os.close(self.fd)

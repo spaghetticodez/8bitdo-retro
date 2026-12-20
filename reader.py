@@ -1,5 +1,6 @@
 """One snapshot per action for the popup, plus the guarded keyboard Apply (docs/apply.md)."""
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -97,20 +98,18 @@ def apply_keyboard(transport, tokens, root=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix='popup-apply-', dir=root))
     before.save(folder)
-    written = 0
     try:
         for key, usage in writes:
             k.set_mapping(key, usage)
-            written += 1
         after = k.snapshot(kb.SLOTS.values())
     except (OSError, ValueError):
-        return {'applied': False, 'written': written, 'backup': str(folder)}
+        return {'applied': False, 'written': k.acknowledged, 'backup': str(folder)}
     expected = dict(before.slots)
     expected.update(writes)
     ok = (all(after.raw[n] == before.raw[n] for n in ('volume', 'flags', 'profile', 'macros'))
           and {k_: u for k_, u in after.slots.items() if u is not None}
           == {k_: u for k_, u in expected.items() if u is not None})
-    return {'applied': ok, 'written': written, 'backup': str(folder), 'data': summary(after)}
+    return {'applied': ok, 'written': k.acknowledged, 'backup': str(folder), 'data': summary(after)}
 
 
 # Undo (docs/apply.md): restore the newest popup-apply backup.
@@ -126,17 +125,27 @@ def undo_pairs(live, writes):
 
 
 def latest_backup(root):
-    found = [p for p in Path(root).glob('popup-apply-*')
-             if p.is_dir() and BACKUP_NAME.fullmatch(p.name)]
-    if not found:
+    newest = None
+    with os.scandir(root) as entries:
+        for index, entry in enumerate(entries):
+            if index >= 4096:
+                raise ValueError('too many backup entries')
+            if not BACKUP_NAME.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False):
+                continue
+            candidate = (entry.stat(follow_symlinks=False).st_mtime_ns, entry.name)
+            if newest is None or candidate > newest:
+                newest = candidate
+    if newest is None:
         raise ValueError('no backup')
-    return max(found, key=lambda p: p.stat().st_mtime).name
+    return newest[1]
 
 
 def checked_undo(k, root, name):
     if not BACKUP_NAME.fullmatch(name):
         raise ValueError('no backup')
     backup = kb.State.load(Path(root) / name)
+    if any(key not in SLOT_OF and usage is None for key, usage in backup.slots.items()):
+        raise ValueError('unexpected popup slot')
     live = k.snapshot(set(backup.slots) | set(kb.SLOTS.values()))
     kb.check_restorable(backup, live)
     writes = kb.plan(backup.slots, live.slots)
@@ -173,15 +182,13 @@ def apply_undo(transport, name, pairs, root=None):
         raise ValueError('plan changed')
     saved = Path(tempfile.mkdtemp(prefix='popup-undo-', dir=root))
     live.save(saved)
-    written = 0
     try:
         for key, usage in writes:
             k.set_mapping(key, usage)
-            written += 1
         after = k.snapshot(set(backup.slots) | set(kb.SLOTS.values()))
     except (OSError, ValueError):
-        return {'restored': False, 'written': written, 'backup': str(saved)}
-    return {'restored': kb.compare(backup, after) == [], 'written': written,
+        return {'restored': False, 'written': k.acknowledged, 'backup': str(saved)}
+    return {'restored': kb.compare(backup, after) == [], 'written': k.acknowledged,
             'backup': str(saved), 'data': summary(after)}
 
 

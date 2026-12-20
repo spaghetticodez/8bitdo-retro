@@ -3,8 +3,9 @@ from pathlib import Path
 import socket
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from retro import hid
+from retro import hid, keyboard as kb
 
 
 class Guards(unittest.TestCase):
@@ -76,6 +77,27 @@ class Transport(unittest.TestCase):
             b.sendall(b'1')
             self.assertEqual(t.drain(0.05), 1)
             self.assertEqual(t.drain(0.05), 0)
+
+    def test_report_flood_after_ack_stops_without_retry(self):
+        a, b = socket.socketpair(type=socket.SOCK_DGRAM)
+        with a, b:
+            b.send(kb.ACK)
+            for _ in range(33):
+                b.send(b'x')
+            with self.assertRaises(TimeoutError):
+                kb.Keyboard(Unverified(a.fileno())).set_mapping(0x6d, 0x69)
+            b.setblocking(False)
+            self.assertEqual(b.recv(64), kb.set_request(0x6d, 0x69))
+            with self.assertRaises(BlockingIOError):
+                b.recv(64)
+            self.assertEqual(a.recv(64, socket.MSG_DONTWAIT), b'x')
+
+    def test_drain_deadline_is_not_reset_by_input(self):
+        a, b = socket.socketpair()
+        with a, b, patch('time.monotonic', side_effect=[0, 0, 0.95, 1.0]):
+            b.sendall(b'x')
+            with self.assertRaises(TimeoutError):
+                Unverified(a.fileno()).drain()
 
     def test_guard_runs_before_write(self):
         a, b = socket.socketpair()

@@ -27,6 +27,8 @@ Undo: **Undo last Apply…** (keyboard, wired, no draft) restores the newest `po
 | Backup name used as a path | Only `popup-apply-` plus eight `[a-z0-9_]`; anything else refused before the device opens; looked up inside the backups folder only |
 | Restoring keys the popup does not own | Refused if the plan would touch any key other than A, B, K1, K2 ("changed outside popup") |
 | Unmap (self-map) on a key where it was never measured | Refused unless measured on this device (`0x47`, `0x48`, `0x75`); A, B and K1 unmaps are refused ("unmap not measured") |
+| Continuous device reports during a read or after an ACK | Each drain stops at 32 reports or a one-second monotonic deadline. A shortened wait does not count as silence. Stop the batch without retrying; count ACKs, not confirmed persistence |
+| Untrusted backup contents | The configured root may be a symlink. Scan at most 4096 root entries; open the snapshot and its files without following links. Require regular files, a manifest of at most 4096 bytes, and exactly the matching 33-byte reports. Check slot values against those reports before requesting live state. This checks consistency, not authenticity |
 | Undo of undo / loops | `popup-undo-*` is never an undo source; a second Undo after a successful one reports "nothing to undo" |
 
 ## Trust boundary
