@@ -18,7 +18,9 @@
   "pick": "Select a button to preview another function key.", "choose": "Preview for %1", "current": "Button", "conflict": "Two displayed buttons share a key.",
   "apply": "Apply…", "confirm": "Write these changes to the keyboard?", "write": "Write to keyboard", "writeMouse": "Write to mouse", "cancel": "Cancel",
   "backupfirst": "The current mappings are backed up first. Undo last Apply restores them.",
-  "written": "Written and read back. Backup: %1", "partial": "Not fully written (%1 change(s) landed). Showing what the keyboard reports now. Backup: %2",
+  "written": "Written and read back. Backup: %1", "mismatch": "Not confirmed. %1 write(s) were acknowledged, but the values read back afterwards differ from the request. The values below are what the device reports now.",
+  "unverified": "Unverified. %1 write(s) were acknowledged, but the settings could not be read back afterwards, so nothing is shown. Use Read USB to see what the device holds now.",
+  "keptbackup": "Backup taken before the unconfirmed write: %1", "nobackup": "location not reported",
   "refused": "Not written: %1.",
   "undo": "Undo last Apply…", "confirmundo": "Restore the mappings saved before the last Apply?",
   "undone": "Restored and read back. The state before this undo is saved in: %1"

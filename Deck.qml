@@ -21,6 +21,7 @@ Column {
   property var plan: null
   property var planTokens: []
   property string note: ""
+  property string keptBackup: ""  // backup of an unconfirmed write; survives a re-read
   readonly property bool busy: worker.running
   readonly property bool keys: device === "keyboard"
   readonly property var labels: keys ? ["builtA", "builtB", "superA", "superB"] : ["front", "rear"]
@@ -50,6 +51,7 @@ Column {
   function selectDevice(kind) {
     if (busy || kind === device) return
     device = kind
+    keptBackup = ""
     resetRead()
   }
   function resetRead() {
@@ -193,20 +195,22 @@ Column {
       if (!ok) { planTokens = []; note = tr.t("refused").arg(reason) }
       return
     }
-    // apply / undo: always show what the device reports afterwards, never the draft
+    // apply / undo: show only what the device reported afterwards, never the draft.
+    // "written" counts acknowledged writes; only a read-back confirms a value.
     const done = mode === "undo" ? value && value.restored === true : value && value.applied === true
     const backup = value && typeof value.backup === "string" && /^\/[\w\/.\-]{1,200}$/.test(value.backup) ? value.backup : ""
+    const acks = value && Number.isInteger(value.written) && value.written >= 0 && value.written <= 4 ? value.written : -1
+    const shown = !!(value && value.data !== undefined && validShown(value.data))
     planTokens = []
-    if (value && value.data !== undefined && validShown(value.data)) {
-      details = value.data
-      clearDraft()
-    } else {
-      details = null
-      clearDraft()
-    }
-    if (done && code === 0) note = tr.t(mode === "undo" ? "undone" : "written").arg(backup)
-    else if (value && Number.isInteger(value.written)) note = tr.t("partial").arg(value.written).arg(backup)
-    else note = tr.t("refused").arg(reason)
+    details = shown ? value.data : null
+    clearDraft()
+    if (done && code === 0 && shown) {
+      keptBackup = ""
+      note = tr.t(mode === "undo" ? "undone" : "written").arg(backup)
+    } else if (acks >= 0) {
+      keptBackup = backup || tr.t("nobackup")
+      note = tr.t(shown ? "mismatch" : "unverified").arg(acks)
+    } else note = tr.t("refused").arg(reason)
   }
   function finish(code, raw) {
     // Only the helper's exact pre-exchange refusal can replace a change result.
@@ -332,6 +336,14 @@ Column {
     elide: Text.ElideNone
     color: C.Color.accent
     text: deck.note
+  }
+  Caption {
+    width: parent.width
+    visible: deck.keptBackup !== ""
+    wrapMode: Text.WrapAnywhere
+    elide: Text.ElideNone
+    color: C.Color.accent
+    text: tr.t("keptbackup").arg(deck.keptBackup)
   }
   Column {
     width: parent.width

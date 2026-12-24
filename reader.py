@@ -103,7 +103,7 @@ def apply_keyboard(transport, tokens, root=None):
             k.set_mapping(key, usage)
         after = k.snapshot(kb.SLOTS.values())
     except (OSError, ValueError):
-        return {'applied': False, 'written': k.acknowledged, 'backup': str(folder)}
+        return {'applied': False, 'uncertain': True, 'written': k.acknowledged, 'backup': str(folder)}
     expected = dict(before.slots)
     expected.update(writes)
     ok = (all(after.raw[n] == before.raw[n] for n in ('volume', 'flags', 'profile', 'macros'))
@@ -187,7 +187,7 @@ def apply_undo(transport, name, pairs, root=None):
             k.set_mapping(key, usage)
         after = k.snapshot(set(backup.slots) | set(kb.SLOTS.values()))
     except (OSError, ValueError):
-        return {'restored': False, 'written': k.acknowledged, 'backup': str(saved)}
+        return {'restored': False, 'uncertain': True, 'written': k.acknowledged, 'backup': str(saved)}
     return {'restored': kb.compare(backup, after) == [], 'written': k.acknowledged,
             'backup': str(saved), 'data': summary(after)}
 

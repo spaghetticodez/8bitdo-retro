@@ -137,6 +137,8 @@ class PlanApply(unittest.TestCase):
         s = SecondRejected()
         result = r.apply_keyboard(s, ['A:14:15', 'B:13:16', 'K1:17:20'], self.root)
         self.assertEqual((result['applied'], result['written']), (False, 1))
+        self.assertTrue(result['uncertain'])
+        self.assertNotIn('data', result)
         self.assertEqual(len(writes(s)), 2)  # third never sent
         self.assertTrue(Path(result['backup']).is_dir())
 

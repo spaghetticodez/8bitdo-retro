@@ -140,8 +140,31 @@ ShellRoot {
         root.phase = 28
       } else if (root.phase === 28) {
         if (d.plan || d.note !== "Not written: nothing to undo.") return root.fail("second undo " + d.note)
+        // unconfirmed results: acknowledgements are not confirmed values
+        const kept = "/tmp/retro/popup-apply-abcdefgh"
+        d.mode = "apply"
+        d.finish(1, JSON.stringify({applied: false, uncertain: true, written: 1, backup: kept}))
+        if (d.details || !d.note.startsWith("Unverified. 1 write(s) were acknowledged") || /landed|reports now/.test(d.note)
+            || d.keptBackup !== kept) return root.fail("unverified " + d.note)
+        d.resetRead()            // what a re-read does first
+        if (d.note !== "" || d.keptBackup !== kept) return root.fail("backup lost on re-read")
+        d.mode = "apply"
+        d.finish(1, JSON.stringify({applied: false, written: 1, backup: kept, data: {profile: "Omarchy", slots: [14, 13, 17, 18]}}))
+        if (!d.details || !d.note.startsWith("Not confirmed. 1 write(s) were acknowledged") || d.keptBackup !== kept)
+          return root.fail("mismatch " + d.note)
+        d.mode = "apply"
+        d.finish(0, JSON.stringify({applied: true, written: 1, backup: kept, data: {slots: "bad"}}))
+        if (d.details || !d.note.startsWith("Unverified") || d.keptBackup !== kept) return root.fail("success without state " + d.note)
+        d.mode = "undo"
+        d.finish(1, JSON.stringify({restored: false, uncertain: true, written: 0, backup: kept}))
+        if (d.details || !d.note.startsWith("Unverified. 0 write(s)") || d.keptBackup !== kept) return root.fail("undo unverified " + d.note)
+        root.phase = 46
+      } else if (root.phase === 46) {
+        root.phase++
+        root.capture("unverified")
+      } else if (root.phase === 48) {
         d.selectDevice("mouse")
-        if (d.canApply) return root.fail("mouse apply")
+        if (d.canApply || d.keptBackup !== "") return root.fail("mouse apply")
         d.selectDevice("keyboard")
         d.details = {profile: "Omarchy", slots: [14, 13, 17, 18]}
         d.clearDraft()
