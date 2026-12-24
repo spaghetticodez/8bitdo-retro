@@ -180,7 +180,7 @@ Column {
       return
     }
     if (mode === "plan") {
-      const mouse = planTokens.length && /^(hz|dpi):/.test(String(planTokens[0]))
+      const mouse = !keys
       const ok = code === 0 && value && Array.isArray(value.plan) && value.plan.length === planTokens.length
         && value.plan.every((p, i) => {
           if (!p) return false

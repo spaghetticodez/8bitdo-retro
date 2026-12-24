@@ -262,7 +262,7 @@ def plan_mouse(transport, tokens):
     changes = parse_mouse_tokens(tokens)
     checked_mouse(transport, changes)
     return {'plan': [{'field': kind, 'from': old, 'to': new,
-                      'packet': _mouse_packet(kind, new).rstrip(bytes(1)).hex(' ')}
+                      'packet': mouse.shown_packet(_mouse_packet(kind, new))}
                      for kind, old, new in changes]}
 
 
@@ -274,16 +274,21 @@ def apply_mouse(transport, tokens, root=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix='popup-mouse-', dir=root))
     (folder / 'before.json').write_text(json.dumps(live))
-    for kind, _, new in changes:
-        if kind == 'hz':
-            device.set_rate(new)
-        elif kind == 'dpi':
-            device.set_dpi(new)
-        else:
-            device.set_button(5 if kind == 'front' else 6, new)
-    after = device.settings()
+    written = 0
+    try:
+        for kind, _, new in changes:
+            if kind == 'hz':
+                device.set_rate(new)
+            elif kind == 'dpi':
+                device.set_dpi(new)
+            else:
+                device.set_button(5 if kind == 'front' else 6, new)
+            written += 1
+        after = device.settings()
+    except (OSError, ValueError, struct.error):
+        return {'applied': False, 'uncertain': True, 'written': written, 'backup': str(folder)}
     applied = all(_shown(after, kind) == new for kind, _, new in changes)
-    return {'applied': applied, 'written': len(changes), 'backup': str(folder), 'data': after}
+    return {'applied': applied, 'written': written, 'backup': str(folder), 'data': after}
 
 
 def change_mouse(action, tokens, found=None):

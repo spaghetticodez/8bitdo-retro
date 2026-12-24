@@ -77,6 +77,16 @@ def button_request(index, fkey=None):
     return _frame([1, 6, 0x10, 4, 0, index, *struct.pack('<I', 228 + fkey)])
 
 
+def shown_packet(packet):
+    """Popup hex. Keeps structural zeros and drops only the 64-byte pad."""
+    if len(packet) < 11 or packet[0] != 0 or packet[1] != 1:
+        raise ValueError('mouse report')
+    end = {bytes([6, 0x10]): 11, bytes([6, 0x12]): 9, bytes([6, 0x0D]): 23}.get(packet[2:4])
+    if end is None:
+        raise ValueError('mouse report')
+    return packet[:end].hex(' ')
+
+
 def check_write_ack(kind, reply):
     if len(reply) != 64 or reply[:4] != WRITE_ACK[kind]:
         raise ValueError(f'no {kind} ack')

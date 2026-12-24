@@ -173,6 +173,9 @@ class Popup(unittest.TestCase):
         plan = reader.plan_mouse(device, ['hz:1000:8000', 'dpi:1200:800'])
         self.assertEqual([item['packet'] for item in plan['plan']], [
             RATE_8000.rstrip(b'\0').hex(' '), DPI_800.rstrip(b'\0').hex(' ')])
+        front = reader.plan_mouse(device, ['front:15:13'])
+        self.assertEqual(front['plan'][0]['packet'], '00 01 06 10 04 00 05 f1 00 00 00')
+        self.assertTrue(front['plan'][0]['packet'].endswith('00 00 00'))
         self.assertTrue(all(packet[4] == 1 for packet in device.tx))
         root = tempfile.mkdtemp(dir=os.environ.get('TMPDIR'))
         result = reader.apply_mouse(device, ['hz:1000:8000', 'dpi:1200:800', 'front:15:13'], root)
@@ -181,6 +184,29 @@ class Popup(unittest.TestCase):
         self.assertEqual(result['data']['dpi'], 800)
         self.assertEqual(result['data']['slots'], [13, 16])
         self.assertEqual(reader.main(['mouseplan', 'hz:1000:700']), 1)
+
+    def test_later_write_failure_keeps_the_backup(self):
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        import reader
+
+        class SecondWriteFails(sim.SimMouse):
+            def __init__(self):
+                super().__init__()
+                self.writes = 0
+
+            def exchange(self, packet):
+                if packet[4] == 4:
+                    self.writes += 1
+                    if self.writes > 1:
+                        raise TimeoutError('no reply')
+                return super().exchange(packet)
+
+        root = tempfile.mkdtemp(dir=os.environ.get('TMPDIR'))
+        result = reader.apply_mouse(SecondWriteFails(), ['hz:1000:250', 'dpi:1200:800'], root)
+        self.assertFalse(result['applied'])
+        self.assertEqual(result['written'], 1)
+        self.assertTrue(result['uncertain'])
+        self.assertTrue(os.path.isfile(os.path.join(result['backup'], 'before.json')))
 
 
 if __name__ == '__main__':
