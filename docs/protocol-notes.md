@@ -71,7 +71,17 @@ So a mouse-addressed request gets two reports: an immediate `21 … 01` from the
 
 The rate reply through the receiver lists **five** rates (250, 500, 1000, 2000, 4000 Hz; no 8000) and selects index 1 = **500 Hz**, while the cable read lists six and selected 1000 Hz. That matches the 500 reports/s measured over 2.4 GHz. The wireless link therefore has its own rate setting, separate from the cable one. Whether it can be written through the receiver (mode `04`) is not measured; whether the cable setting is still 1000 Hz was not re-read in this session.
 
-Not established: whether writes (mode `04`) are relayed; the not-linked and mouse-asleep replies beyond the single observation above; the meaning of byte 40 = `14` in the immediate report; anything about interface 3 (page `0xFF0B`).
+**Measured 2026-12-24, first write through the receiver: wireless rate 500 → 1000 Hz.** Operator approved the exact bytes. Private helper (`python3 -B r8_receiver_rate_write.py /dev/hidraw2`): rate read, one write, rate read; no retry. The packet is the cable rate write with the table as read over 2.4 GHz (count 5, five entries, the sixth word zero), which is what the vendor app's `WriteRate` builds from the values it read.
+
+| Step | TX | Relayed RX | Delay |
+|---|---|---|---|
+| read before | `00 01 06 0d 01` | `01 06 0d 11 05 01 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f` (500 Hz) | 201.5 ms |
+| write | `00 01 06 0d 04 05 02 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 00 00` | `01 06 0d 14 05 02 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f` | 49.7 ms |
+| read after | `00 01 06 0d 01` | `01 06 0d 11 05 02 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f` (1000 Hz) | 150.3 ms |
+
+Each request also got the immediate `21` report after about 1 ms; for the write it echoes the request (`21 06 0d 04 05 02 …`, byte 40 = `14`). The acknowledgement is the cable one with first byte `01` and echoes the parameters. The delivered report rate after the change was not timed. Relayed replies took up to 200 ms here, so the missing reply in the first version attempt (200 ms listen) may have been latency rather than sleep. Only index 2 of the wireless table has been written; the cable rate was not re-read.
+
+Not established: other write classes (DPI stage, buttons) through the receiver; the other wireless rate indices; the not-linked and mouse-asleep replies; the meaning of byte 40 = `14` in the immediate report; anything about interface 3 (page `0xFF0B`).
 
 ## Wired keyboard measurements, 2026-12-19
 
