@@ -1,8 +1,12 @@
-"""Retro R8 mouse (2dc8:5205), wired, interface 2. Read-only.
+"""Retro R8 mouse (2dc8:5205), wired, interface 2.
 
 Request: unnumbered 64-byte output report, sent as 65 bytes with a leading zero.
 Body: 01 class command MODE [params], MODE 01 = read, 04 = write (measured 2026-12-19).
-Reply: 21 class command 11 + payload. MODE is fixed at 01 here; a write cannot be built.
+Reply to a read: 21 class command 11 + payload. Write ACK: 21 class command 14.
+
+The only writes that can be built are the two measured ones: rate index for 500 Hz
+and 1000 Hz, and side buttons 5 and 6 to F15 and F16. Factory reset, DPI, lift,
+wheel, name and every other button cannot be built.
 """
 import struct
 
@@ -16,11 +20,75 @@ QUERIES = {
     **{f'buttons-{i}': (6, 0x14, 9, i, 2) for i in (1, 3, 5, 7)},
 }
 SETTINGS = ('version', 'edition', 'stage', 'rate', 'lift', 'buttons-5')
+# Rate write carries this table and selects 500 or 1000. Other indices were not round-tripped.
+RATE_HZ = {500: 1, 1000: 2}
+RATE_TABLE = struct.pack('<6H', 250, 500, 1000, 2000, 4000, 8000)
+# Write index 5/6; the read-back uses internal indices 9/10 (measured).
+BUTTON_FN = {5: 0xF3, 6: 0xF4}
+WRITE_ACK = {'rate': bytes([0x21, 0x06, 0x0D, 0x14]),
+             'button': bytes([0x21, 0x06, 0x10, 0x14])}
+FROZEN = ('version', 'edition', 'dpi', 'lift')
+NEEDED = ('version', 'dpi', 'hz', 'lift', 'slots')
 
 
 def request(query):
     group, command, *params = QUERIES[query]
     return bytes([0, 1, group, command, 1, *params]).ljust(65, b'\0')
+
+
+def _frame(body):
+    body = bytes(body)
+    if not body or body[0] != 1 or len(body) > 64:
+        raise ValueError('mouse report')
+    return bytes([0]) + body.ljust(64, b'\0')
+
+
+def rate_request(hz):
+    """Measured rate write. `hz` is 500 or 1000 only."""
+    try:
+        index = RATE_HZ[hz]
+    except (KeyError, TypeError):
+        raise ValueError('rate write not measured') from None
+    return _frame([1, 6, 0x0D, 4, 6, index, 0, 0, 0, 0, *RATE_TABLE])
+
+
+def button_request(index):
+    """Measured side-button write: 5 → F15, 6 → F16. No other target."""
+    try:
+        fn = BUTTON_FN[index]
+    except (KeyError, TypeError):
+        raise ValueError('button write not measured') from None
+    return _frame([1, 6, 0x10, 4, 0, index, *struct.pack('<I', fn)])
+
+
+def check_write_ack(kind, reply):
+    if len(reply) != 64 or reply[:4] != WRITE_ACK[kind]:
+        raise ValueError(f'no {kind} ack')
+
+
+def plan_settings(live, desired):
+    """Packets to make `live` match `desired`. Sends nothing.
+
+    Only a rate of 500 or 1000 Hz, and side buttons toward F15/F16, may differ.
+    Rate comes first, then button 5, then button 6: the measured order.
+    """
+    for side in (live, desired):
+        slots = side.get('slots')
+        if any(k not in side for k in NEEDED) or not isinstance(slots, (list, tuple)) or len(slots) != 2:
+            raise ValueError('settings shape')
+    if any(live.get(k) != desired.get(k) for k in FROZEN):
+        raise ValueError('setting not measured for write')
+    packets = []
+    if desired['hz'] != live['hz']:
+        packets.append(rate_request(desired['hz']))
+    for index, have, want in ((5, live['slots'][0], desired['slots'][0]),
+                              (6, live['slots'][1], desired['slots'][1])):
+        if have == want:
+            continue
+        if want != (15 if index == 5 else 16):
+            raise ValueError('button target not measured')
+        packets.append(button_request(index))
+    return packets
 
 
 def check_reply(query, reply):
@@ -61,3 +129,15 @@ class Mouse:
 
     def settings(self):
         return parse_settings({q: self.read(q)[4:] for q in SETTINGS})
+
+    def set_rate(self, hz):
+        """Send one measured rate write. No retry."""
+        reply = self.t.exchange(rate_request(hz))
+        check_write_ack('rate', reply)
+        return reply
+
+    def set_button(self, index):
+        """Send one measured side-button write. No retry."""
+        reply = self.t.exchange(button_request(index))
+        check_write_ack('button', reply)
+        return reply

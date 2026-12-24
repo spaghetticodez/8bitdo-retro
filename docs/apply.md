@@ -1,6 +1,6 @@
 # Popup Apply: design and threat review
 
-Status: designed and implemented 2026-12-19 (plugin 0.2.0). Keyboard only; the mouse stays read-only in the GUI (the library has no mouse write). Installed and live-tested on the maintainer's keyboard the same day (A F14→F15→F14, then Undo).
+Status: designed and implemented 2026-12-19 (plugin 0.2.0). Keyboard only in the popup; the mouse stays read-only there. The library can build the two measured mouse writes (500/1000 Hz and side buttons 5/6); nothing in the popup or CLI sends them. Installed and live-tested on the maintainer's keyboard the same day (A F14→F15→F14, then Undo).
 
 ## Verification (no hardware)
 

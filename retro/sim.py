@@ -69,7 +69,7 @@ class SimKeyboard:
 
 
 class SimMouse:
-    """Wired R8: replays the measured read replies. No writes are modelled."""
+    """Wired R8 reads, plus the measured rate and side-button writes."""
 
     def __init__(self, replies=None):
         self.replies = {q: fixtures.mouse_reply(q) for q in fixtures.MOUSE}
@@ -83,6 +83,23 @@ class SimMouse:
                 if query not in self.replies:
                     raise NotModelled(f'mouse {query} not measured')
                 return self.replies[query]
+        if packet in (ms.rate_request(500), ms.rate_request(1000)):
+            reply = bytearray(self.replies['rate'])
+            if len(reply) < 16:
+                raise NotModelled('rate reply too short to update')
+            reply[5] = packet[6]
+            self.replies['rate'] = bytes(reply)
+            return bytes([0x21, 0x06, 0x0D, 0x14]).ljust(64, b'\0')
+        if packet in (ms.button_request(5), ms.button_request(6)):
+            reply = bytearray(self.replies['buttons-5'])
+            if len(reply) < 16:
+                raise NotModelled('button reply too short to update')
+            if packet[6] == 5:
+                reply[8], reply[9] = 9, 0xF3
+            else:
+                reply[14], reply[15] = 10, 0xF4
+            self.replies['buttons-5'] = bytes(reply)
+            return bytes([0x21, 0x06, 0x10, 0x14]).ljust(64, b'\0')
         raise NotModelled('mouse packet ' + bytes(packet[:8]).hex(' '))
 
     def drain(self, wait=0.0):
