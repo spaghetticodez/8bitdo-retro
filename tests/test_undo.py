@@ -73,6 +73,19 @@ class Undo(unittest.TestCase):
         self.assertEqual(result['written'], 1)
         self.assertEqual(len(writes(s)), 2)
 
+    def test_failure_after_the_writes_is_uncertain_not_refused(self):
+        s = sim.SimKeyboard()
+        with patch.object(r, 'summary', side_effect=KeyError('layout')):
+            result = r.apply_keyboard(s, ['A:14:15'], self.root)
+        self.assertEqual((result['applied'], result['uncertain'], result['written']), (False, True, 1))
+        self.assertTrue(Path(result['backup']).is_dir())
+        self.assertNotIn('error', result)
+        with patch.object(r.kb, 'compare', side_effect=KeyError('layout')):
+            result = r.apply_undo(s, Path(result['backup']).name, ['6d:6a:69'], self.root)
+        self.assertEqual((result['restored'], result['uncertain'], result['written']), (False, True, 1))
+        # The pre-undo copy is a normal backup the command-line restore can load.
+        self.assertEqual(r.kb.State.load(result['backup']).slots[0x6D], 0x6A)
+
     def test_no_backup(self):
         with self.assertRaisesRegex(ValueError, 'no backup'):
             r.plan_undo(sim.SimKeyboard(), self.root)

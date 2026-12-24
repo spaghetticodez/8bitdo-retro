@@ -1,4 +1,4 @@
-"""One snapshot per action for the popup, plus the guarded keyboard Apply (docs/apply.md)."""
+"""One snapshot per action for the popup, plus the guarded keyboard and mouse Apply (docs/apply.md)."""
 import json
 import os
 from pathlib import Path
@@ -98,18 +98,20 @@ def apply_keyboard(transport, tokens, root=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix='popup-apply-', dir=root))
     before.save(folder)
+    # From the first write on, every failure is an uncertain result, never a refusal.
     try:
         for key, usage in writes:
             k.set_mapping(key, usage)
         after = k.snapshot(kb.SLOTS.values())
-    except (OSError, ValueError):
+        expected = dict(before.slots)
+        expected.update(writes)
+        ok = (all(after.raw[n] == before.raw[n] for n in ('volume', 'flags', 'profile', 'macros'))
+              and {k_: u for k_, u in after.slots.items() if u is not None}
+              == {k_: u for k_, u in expected.items() if u is not None})
+        data = summary(after)
+    except Exception:
         return {'applied': False, 'uncertain': True, 'written': k.acknowledged, 'backup': str(folder)}
-    expected = dict(before.slots)
-    expected.update(writes)
-    ok = (all(after.raw[n] == before.raw[n] for n in ('volume', 'flags', 'profile', 'macros'))
-          and {k_: u for k_, u in after.slots.items() if u is not None}
-          == {k_: u for k_, u in expected.items() if u is not None})
-    return {'applied': ok, 'written': k.acknowledged, 'backup': str(folder), 'data': summary(after)}
+    return {'applied': ok, 'written': k.acknowledged, 'backup': str(folder), 'data': data}
 
 
 # Undo (docs/apply.md): restore the newest popup-apply backup.
@@ -186,10 +188,11 @@ def apply_undo(transport, name, pairs, root=None):
         for key, usage in writes:
             k.set_mapping(key, usage)
         after = k.snapshot(set(backup.slots) | set(kb.SLOTS.values()))
-    except (OSError, ValueError):
+        restored = kb.compare(backup, after) == []
+        data = summary(after)
+    except Exception:
         return {'restored': False, 'uncertain': True, 'written': k.acknowledged, 'backup': str(saved)}
-    return {'restored': kb.compare(backup, after) == [], 'written': k.acknowledged,
-            'backup': str(saved), 'data': summary(after)}
+    return {'restored': restored, 'written': k.acknowledged, 'backup': str(saved), 'data': data}
 
 
 def read_device(kind, node):
@@ -285,9 +288,16 @@ def apply_mouse(transport, tokens, root=None):
                 device.set_button(5 if kind == 'front' else 6, new)
             written += 1
         after = device.settings()
-    except (OSError, ValueError, struct.error):
+        # Confirmed only if the requested values read back and nothing else moved.
+        expected = json.loads(json.dumps(live))
+        for kind, _, new in changes:
+            if kind in ('front', 'rear'):
+                expected['slots'][0 if kind == 'front' else 1] = new
+            else:
+                expected[kind] = new
+        applied = after == expected
+    except Exception:
         return {'applied': False, 'uncertain': True, 'written': written, 'backup': str(folder)}
-    applied = all(_shown(after, kind) == new for kind, _, new in changes)
     return {'applied': applied, 'written': written, 'backup': str(folder), 'data': after}
 
 

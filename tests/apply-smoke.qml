@@ -158,6 +158,55 @@ ShellRoot {
         d.mode = "undo"
         d.finish(1, JSON.stringify({restored: false, uncertain: true, written: 0, backup: kept}))
         if (d.details || !d.note.startsWith("Unverified. 0 write(s)") || d.keptBackup !== kept) return root.fail("undo unverified " + d.note)
+        // a backup path with spaces and non-ASCII characters is kept and shown
+        const odd = "/home/u/My Backups/säilitus ü/popup-apply-abcdefgh"
+        d.mode = "apply"
+        d.finish(1, JSON.stringify({applied: false, uncertain: true, written: 1, backup: odd}))
+        if (d.keptBackup !== odd) return root.fail("odd path dropped " + d.keptBackup)
+        d.mode = "apply"
+        d.finish(0, JSON.stringify({applied: true, written: 1, backup: odd, data: {profile: "Omarchy", slots: [14, 13, 17, 18]}}))
+        if (d.note !== "Written and read back. Backup: " + odd || d.keptBackup !== "") return root.fail("odd path on success " + d.note)
+        d.mode = "apply"
+        d.finish(1, JSON.stringify({applied: false, uncertain: true, written: 1, backup: "/tmp/a\nb"}))
+        if (d.keptBackup !== "location not reported") return root.fail("control character accepted")
+        // no usable answer after a write was requested: never "Not written"
+        for (const [code, raw] of [[-1, ""], [1, "Traceback"], [1, "{}"], [0, JSON.stringify({error: true, reason: "failed"})]]) {
+          d.mode = "apply"
+          d.finish(code, raw)
+          if (d.details || !d.note.startsWith("Result unknown")) return root.fail("unknown result " + code + " " + d.note)
+        }
+        d.mode = "undo"
+        d.finish(-1, "")
+        if (!d.note.startsWith("Result unknown")) return root.fail("unknown undo " + d.note)
+        d.mode = "apply"
+        d.finish(1, JSON.stringify({error: true, reason: "changed since read"}))
+        if (d.note !== "Not written: changed since read.") return root.fail("refusal " + d.note)
+        // mouse: only changed fields gate Apply, and a blocked draft says why
+        d.selectDevice("mouse")
+        d.details = {version: "10.14", dpi: 1000, hz: 1000, lift: 1, slots: [-1, 16]}
+        d.clearDraft()
+        d.draftHz = 250
+        if (!d.canApply || d.blocked !== "") return root.fail("rate-only change blocked")
+        d.draftDpi = 800
+        if (d.canApply || d.blocked !== "blockedDpi") return root.fail("custom dpi " + d.blocked)
+        d.clearDraft()
+        d.chosen = 0
+        d.preview(15)
+        if (d.canApply || d.blocked !== "blockedSide") return root.fail("side button " + d.blocked)
+        d.clearDraft()
+        d.chosen = 1
+        d.preview(17)
+        if (!d.canApply) return root.fail("rear change")
+        d.plan = [{field: "rear", from: 16, to: 17, packet: "00 01 06 10 04 00 06 f5 00 00 00"}]
+        d.mode = "plan"
+        root.phase = 50
+      } else if (root.phase === 50) {
+        root.phase++
+        root.capture("mouse-confirm")
+      } else if (root.phase === 52) {
+        d.selectDevice("keyboard")
+        d.mode = "undo"
+        d.finish(1, JSON.stringify({restored: false, uncertain: true, written: 0, backup: "/tmp/retro/popup-apply-abcdefgh"}))
         root.phase = 46
       } else if (root.phase === 46) {
         root.phase++

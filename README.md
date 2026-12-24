@@ -3,7 +3,7 @@
 Unofficial Linux tools for two 8BitDo devices, the **Retro Mechanical Keyboard** and the **Retro R8 Mouse**:
 
 - a small Python library and CLI (standard library only, no dependencies) to read settings, and to back up and restore the keyboard's button assignments;
-- an [Omarchy](https://omarchy.org) bar popup that reads both devices and remaps the keyboard's extra buttons, with backup, confirmation and undo.
+- an [Omarchy](https://omarchy.org) bar popup that reads both devices, remaps the keyboard's extra buttons (with backup, confirmation and undo) and sets the mouse's DPI stage, polling rate and right side buttons (with backup and confirmation; no undo).
 
 8BitDo publishes no Linux software and no protocol documentation. Everything here was checked on real hardware, one command at a time; what has not been checked is listed as such.
 
@@ -16,7 +16,7 @@ Tested on one unit of each device, connected **by USB cable**, on Arch-based Lin
 | Device | USB ID | Read | Write | Notes |
 |---|---|---|---|---|
 | Retro Mechanical Keyboard (85HE layout), cable | `2dc8:5200` | ✅ profile name, volume, flags, remaps, macro list | ✅ key remaps; backup and restore | Remaps only stick while a named profile is active (heart LED on) |
-| Retro R8 Mouse (N Edition, firmware 10.14), cable | `2dc8:5205` | ✅ version, DPI, polling rate, lift-off, buttons | ❌ not in this tool yet | |
+| Retro R8 Mouse (N Edition, firmware 10.14), cable | `2dc8:5205` | ✅ version, DPI, polling rate, lift-off, buttons | ✅ popup only: DPI stage, polling rate, right side buttons F13–F24 | A backup file is saved first; there is no mouse restore or undo |
 | Keyboard 2.4 GHz receiver | `2dc8:5201` | ❌ not tested | ❌ | |
 | R8 2.4 GHz receiver | `2dc8:5206` | ❌ | ❌ | Works as a normal mouse; button remaps made by cable carry over |
 | Bluetooth (either device) | | ❌ not tested | ❌ | |
@@ -53,9 +53,13 @@ Backups are private folders (mode 0700) under `$RETRO_BACKUP_DIR` if set, otherw
 
 ## Omarchy bar popup
 
-Shows both devices, reads their settings over USB, and lets you assign F13–F24 to four keyboard buttons: the built-in red **A** and **B**, and the two external Super Buttons on rear jack A. The mouse is read-only.
+Shows both devices, reads their settings over USB, and lets you assign F13–F24 to four keyboard buttons: the built-in red **A** and **B**, and the two external Super Buttons on rear jack A. For the mouse it offers the six DPI stages and six polling rates the mouse reports, and F13–F24 for the two right side buttons.
 
-**Apply** shows the exact packets and asks for confirmation; it then backs up the current assignments, writes, and reads back. **Undo last Apply** restores that backup through the same confirmation.
+**Apply** shows the exact packets and asks for confirmation; it then backs up the current values, writes, and reads back. For the keyboard, **Undo last Apply** restores that backup through the same confirmation.
+
+The mouse has no undo and no restore command. Its backup is a file (`popup-mouse-*/before.json`) that records the previous values; to go back, select those values in the popup and apply them. For that reason the popup only moves a side button from one F-key to another: a side button that is not on F13–F24 is left alone, because its current function could not be put back. The same holds for a DPI value outside the six stages.
+
+If a write is acknowledged but cannot be read back, or the read-back differs, the popup says so, shows only values the device actually returned, and keeps the backup location on screen.
 
 Install (clones this repository into `~/.config/omarchy/plugins/`; nothing system-wide):
 
@@ -74,7 +78,7 @@ What the code guarantees, and why:
 - **No firmware path.** The keyboard's firmware output report (`0xB2`, which enters update mode) cannot be built by this library. Firmware updates are out of scope until a recovery path for a failed flash is known.
 - **No profile-name write.** On the keyboard, **an empty profile name is the factory reset**; other tools send it when asked to save an empty name. This library cannot send a profile-name write at all.
 - **Allowlisted packets only.** Every packet comes from a small set of constructors for commands checked on hardware. Unknown commands are never probed: on the mouse, a read and a write differ by a single byte.
-- **No mouse writes yet.** The mouse module can only build read requests.
+- **Three mouse writes, nothing else.** The mouse module can build a reported polling rate, a reported DPI stage, and a right side button on F13–F24. It cannot build a factory reset, a custom DPI value, or any other mouse setting. The CLI does not write to the mouse.
 - **Back up, show, write, read back.** Every write is preceded by a backup and a printed plan, and followed by a read-back comparison. A write the device acknowledges but does not read back counts as a failure. Nothing is retried automatically.
 - **Wired, one device.** The tools refuse unless exactly one cable-connected device with the expected interface and report descriptor is present.
 

@@ -185,6 +185,25 @@ class Popup(unittest.TestCase):
         self.assertEqual(result['data']['slots'], [13, 16])
         self.assertEqual(reader.main(['mouseplan', 'hz:1000:700']), 1)
 
+    def test_collateral_change_is_not_confirmed(self):
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        import reader
+
+        class DpiWriteMovesRate(sim.SimMouse):
+            def exchange(self, packet):
+                reply = super().exchange(packet)
+                if packet[2:5] == bytes([6, 0x12, 4]):
+                    rate = bytearray(self.replies['rate'])
+                    rate[5] = 0
+                    self.replies['rate'] = bytes(rate)
+                return reply
+
+        root = tempfile.mkdtemp(dir=os.environ.get('TMPDIR'))
+        result = reader.apply_mouse(DpiWriteMovesRate(), ['dpi:1200:800'], root)
+        self.assertFalse(result['applied'])
+        self.assertNotIn('uncertain', result)
+        self.assertEqual((result['data']['dpi'], result['data']['hz']), (800, 250))
+
     def test_later_write_failure_keeps_the_backup(self):
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         import reader

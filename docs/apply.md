@@ -1,11 +1,11 @@
 # Popup Apply: design and threat review
 
-Status: keyboard Apply live-tested 2026-12-19. Mouse DPI stages and poll rates are choosable in the popup as of 2026-12-24; the packet is shown before it is sent. The keyboard has no DPI or poll-rate setting.
+Status: keyboard Apply live-tested 2026-12-19. Mouse DPI stages, poll rates and right side buttons (F13–F24) are choosable in the popup as of 2026-12-24; the packet is shown before it is sent. The keyboard has no DPI or poll-rate setting. Mouse Apply is described under "Mouse Apply" below.
 
 ## Verification (no hardware)
 
 - `/usr/bin/python3 -B -m unittest`: helper grammar (bad tokens never open a device), receiver/duplicate refusal, plan writes nothing, plan packets equal the four writes measured on 2026-12-19, apply backs up (mode 0700) then writes then reads back, the backup restores the prior state, stale view / unnamed profile / macros refused before any write, a missing ACK stops the run and reports the acknowledged count as `uncertain` with no state, an ACKed write that does not read back is reported as not applied, only report `0x52` reads and set-mapping on the wire, refusals are JSON with a fixed reason. A first run caught a wrong F-key formula (`0x67+n`); fixed to `0x5B+n` and pinned to the measured packets.
-- `/usr/bin/python3 -B tests/apply-smoke.py`: the real `Deck.qml` offscreen with the real helper logic over `retro.sim` (`tests/sim_reader.py`, never shipped). Read → duplicate draft hides Apply → plan for A F14→F15 shows `52 fa 03 0c 00 aa 09 71 6d 07 00 6a` → a draft change drops the plan → re-plan → write → read-back A=F15 and "Written … Backup" → stale view refused ("changed since read") → mouse has no Apply. Simulated wire: exactly one write, otherwise only `52 8x` reads; one backup; no Deck warnings.
+- `/usr/bin/python3 -B tests/apply-smoke.py`: the real `Deck.qml` offscreen with the real helper logic over `retro.sim` (`tests/sim_reader.py`, never shipped). Read → duplicate draft hides Apply → plan for A F14→F15 shows `52 fa 03 0c 00 aa 09 71 6d 07 00 6a` → a draft change drops the plan → re-plan → write → read-back A=F15 and "Written … Backup" → stale view refused ("changed since read") → undo → second undo refused. Then injected helper answers: unconfirmed results, a backup path with spaces and non-ASCII characters, no usable answer (never "Not written"), and mouse drafts that are blocked or allowed per changed field. Simulated keyboard wire: one apply and one undo write, otherwise only `52 8x` reads; no Deck warnings.
 - `RetroWidget.qml` keeps the Deck loaded while a helper runs, so closing the popup cannot kill a write.
 
 ## What Apply does
@@ -51,9 +51,29 @@ QML → helper is argv only. QML never sends packets, key codes or paths. Tokens
 | Duplicate targets | Apply hidden while the duplicate warning shows; the device would accept it, but it is almost always a mistake |
 | Keystrokes | No input capture; set-mapping and reads only on interface 2 |
 
+## Mouse Apply
+
+Same plan → confirm → write → read-back flow, through `reader.py mouseplan` / `mouseapply` with tokens `hz|dpi|front|rear:FROM:TO`. `FROM` and `TO` must both be values this tool can write (six rates, six DPI stages, F13–F24), so every change the popup makes can be reversed by applying the previous values. A side button that is not on F13–F24, or a DPI outside the six stages, cannot be changed: the popup says why instead of offering Apply. Unchanged fields do not block a change to another field.
+
+- Backup: `popup-mouse-*/before.json` with the values read just before the write. There is no mouse undo and no restore command; the confirmation says so and tells the user to re-select the previous values.
+- Confirmed only if the requested values read back and every other reported value (version, lift, the other fields) is unchanged.
+- A failure from the first write on is reported as `uncertain` with the acknowledged count and the backup path, never as a refusal.
+
+## Results the popup can show
+
+| Helper answer | Popup |
+|---|---|
+| applied / restored, with valid read-back values | "Written and read back" / "Restored and read back", backup path |
+| read-back values present but not as requested | "Not confirmed", acknowledged count, the read-back values, backup path kept on screen |
+| `uncertain` (missing ACK, failed read-back, any failure after the first write) | "Unverified", acknowledged count, no device values, backup path kept on screen |
+| `error` with a reason (refused before any write) | "Not written: reason" |
+| nothing usable (helper crashed, was killed, or printed something else) | "Result unknown": a write may have been sent; use Read USB |
+
+The backup path is accepted when it is an absolute path of at most 4096 characters without control characters (spaces and non-ASCII characters are fine) and is rendered as plain text.
+
 ## Not covered
 
-Mouse writes, macros, unmapping (back to the original key) as an Apply target, other jacks, receiver, Bluetooth.
+Mouse undo or restore, other mouse settings, macros, unmapping (back to the original key) as an Apply target, other jacks, receiver, Bluetooth.
 
 ## Undo verification (no hardware), 0.3.0
 

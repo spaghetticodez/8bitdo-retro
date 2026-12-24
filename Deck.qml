@@ -30,10 +30,16 @@ Column {
   readonly property bool dirty: details !== null && draft.join() !== details.slots.join()
   readonly property bool conflict: draft.some((v, i) => v > 0 && draft.indexOf(v) !== i)
   readonly property var changes: !dirty ? [] : draft.map((v, i) => i).filter(i => draft[i] !== details.slots[i])
-  readonly property bool canApply: connection === "wired" && !busy && details !== null && (
-    keys ? dirty && !conflict && details.profile !== "" && changes.every(i => details.slots[i] >= 0)
-         : (mouseDirty || dirty) && !conflict && dpiChoices.indexOf(draftDpi) >= 0
-           && rateChoices.indexOf(draftHz) >= 0 && draft.every(n => n >= 13 && n <= 24))
+  // Why a draft cannot be applied; shown instead of the Apply hint. Only changed fields count.
+  readonly property string blocked: details === null || !(dirty || mouseDirty) ? ""
+    : keys ? (details.profile === "" ? "blockedProfile" : changes.some(i => details.slots[i] < 0) ? "blockedOther" : "")
+    : changes.some(i => details.slots[i] < 13) ? "blockedSide"
+    : draftDpi !== details.dpi && dpiChoices.indexOf(details.dpi) < 0 ? "blockedDpi" : ""
+  readonly property bool canApply: connection === "wired" && !busy && details !== null && blocked === "" && !conflict && (
+    keys ? dirty
+         : (mouseDirty || dirty) && changes.every(i => draft[i] >= 13 && draft[i] <= 24)
+           && (draftDpi === details.dpi || dpiChoices.indexOf(draftDpi) >= 0)
+           && (draftHz === details.hz || rateChoices.indexOf(draftHz) >= 0))
   readonly property var dpiChoices: [800, 1200, 1600, 2400, 3200, 6400]
   readonly property var rateChoices: [250, 500, 1000, 2000, 4000, 8000]
   property int draftDpi: 0
@@ -135,7 +141,7 @@ Column {
   }
   function validShown(d) {
     if (keys) return validKeyboard(d)
-    return d && dpiChoices.indexOf(d.dpi) >= 0 && rateChoices.indexOf(d.hz) >= 0
+    return d && Number.isInteger(d.dpi) && d.dpi > 0 && d.dpi <= 26000 && rateChoices.indexOf(d.hz) >= 0
       && (d.lift === 1 || d.lift === 2) && typeof d.version === "string" && /^\d{1,3}\.\d{2,3}$/.test(d.version)
       && Array.isArray(d.slots) && d.slots.length === 2
       && d.slots.every(n => Number.isInteger(n) && (n === -1 || n === 0 || (n >= 13 && n <= 24)))
@@ -166,7 +172,7 @@ Column {
   }
   function receiveChange(code, raw) {
     let value = null
-    try { if (raw.length <= 2048) value = JSON.parse(raw) } catch (e) {}
+    try { if (raw.length <= 32768) value = JSON.parse(raw) } catch (e) {}
     const reason = value && typeof value.reason === "string" && /^[a-z ]{1,40}$/.test(value.reason) ? value.reason : "failed"
     const packet = /^52 fa 03 0c 00 aa 09 71 (6c|6d|74|75) 07 00 [0-9a-f]{2}$/
     const fkeyOk = n => Number.isInteger(n) && (n === -1 || n === 0 || (n >= 13 && n <= 24))
@@ -198,7 +204,9 @@ Column {
     // apply / undo: show only what the device reported afterwards, never the draft.
     // "written" counts acknowledged writes; only a read-back confirms a value.
     const done = mode === "undo" ? value && value.restored === true : value && value.applied === true
-    const backup = value && typeof value.backup === "string" && /^\/[\w\/.\-]{1,200}$/.test(value.backup) ? value.backup : ""
+    // Any absolute path the helper can use, shown as plain text; control characters are refused.
+    const backup = value && typeof value.backup === "string" && value.backup.length <= 4096
+      && value.backup.charAt(0) === "/" && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value.backup) ? value.backup : ""
     const acks = value && Number.isInteger(value.written) && value.written >= 0 && value.written <= 4 ? value.written : -1
     const shown = !!(value && value.data !== undefined && validShown(value.data))
     planTokens = []
@@ -206,11 +214,13 @@ Column {
     clearDraft()
     if (done && code === 0 && shown) {
       keptBackup = ""
-      note = tr.t(mode === "undo" ? "undone" : "written").arg(backup)
+      note = tr.t(mode === "undo" ? "undone" : "written").arg(backup || tr.t("nobackup"))
     } else if (acks >= 0) {
       keptBackup = backup || tr.t("nobackup")
       note = tr.t(shown ? "mismatch" : "unverified").arg(acks)
-    } else note = tr.t("refused").arg(reason)
+    } else if (code === 1 && value && value.error === true) {
+      note = tr.t("refused").arg(reason)  // the helper refuses only before its first write
+    } else note = tr.t("unknown")         // no usable answer: a write may have been sent
   }
   function finish(code, raw) {
     // Only the helper's exact pre-exchange refusal can replace a change result.
@@ -292,7 +302,7 @@ Column {
       Layout.fillWidth: true
       wrapMode: Text.Wrap
       elide: Text.ElideNone
-      text: deck.busy ? tr.t(deck.mode === "apply" || deck.mode === "mouseapply" ? "writing" : "busy") : deck.failed ? tr.t("failed")
+      text: deck.busy ? tr.t(deck.mode === "apply" || deck.mode === "mouseapply" || deck.mode === "undo" ? "writing" : "busy") : deck.failed ? tr.t("failed")
         : deck.accessDenied ? tr.t("denied").arg(tr.t(deck.device))
         : deck.connection !== "wired" ? tr.t(deck.connection === "receiver" ? "adapter" : deck.connection === "ambiguous" ? "multiple" : "connect")
         : !deck.details ? tr.t("ready") : deck.keys ? tr.t("profile").arg(deck.details.profile || tr.t("unnamed"))
@@ -450,7 +460,7 @@ Column {
         }
       }
     }
-    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.keys ? (deck.dirty ? "notice" : "pick") : ((deck.dirty || deck.mouseDirty) ? "mousenotice" : "pick")) }
+    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.blocked !== "" ? deck.blocked : deck.keys ? (deck.dirty ? "notice" : "pick") : ((deck.dirty || deck.mouseDirty) ? "mousenotice" : "pick")) }
     Ui.Button {
       visible: deck.canApply && !deck.plan
       bordered: true
@@ -482,7 +492,7 @@ Column {
           Caption { text: modelData.packet; font.family: "monospace"; opacity: 0.75 }
         }
       }
-      Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; opacity: 0.75; text: tr.t("backupfirst") }
+      Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; opacity: 0.75; text: tr.t(deck.mode === "undoplan" ? "backupUndo" : deck.keys ? "backupfirst" : "backupMouse") }
       RowLayout {
         Ui.Button { bordered: true;      text: tr.t(deck.keys ? "write" : "writeMouse"); enabled: !deck.busy; onClicked: deck.confirmApply() }
         Ui.Button { text: tr.t("cancel"); enabled: !deck.busy; onClicked: deck.cancelPlan() }
