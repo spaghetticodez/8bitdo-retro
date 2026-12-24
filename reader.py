@@ -255,6 +255,9 @@ def main(argv):
             raise ValueError('unexpected arguments')
         print(json.dumps(snapshot(action)))
         return 0
+    except hid.DeviceAccessDenied:
+        print(json.dumps({'error': True, 'reason': 'device access denied'}))
+        return 1
     except (OSError, ValueError, struct.error) as e:
         print(json.dumps({'error': True, 'reason': str(e) if str(e) in REASONS else 'failed'}))
         return 1

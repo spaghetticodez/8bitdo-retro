@@ -15,7 +15,7 @@ ShellRoot {
       id: frame
       color: C.Color.popups.background
       border.color: C.Color.accent
-      width: 440
+      width: view.width + 40
       height: view.implicitHeight + 40
       anchors.centerIn: parent
       Loader {
@@ -43,7 +43,34 @@ ShellRoot {
       if (!d || d.busy || root.phase % 2) return
       console.log("STEP", root.phase, d.mode, d.note)
       if (root.phase === 0) {
-        if (d.connection !== "wired" || d.links.mouse !== "receiver") return root.fail("scan")
+        if (d.connection !== "wired" || d.links.mouse !== "wired") return root.fail("scan")
+        d.run("keyboard")
+        root.phase = 30
+      } else if (root.phase === 30) {
+        if (!d.accessDenied || d.details || d.canApply || d.connection !== "wired") return root.fail("keyboard access")
+        view.width = 320
+        d.showHelp = true
+        root.phase = 32
+      } else if (root.phase === 32) {
+        root.phase++
+        root.capture("access")
+      } else if (root.phase === 34) {
+        view.width = 400
+        d.selectDevice("mouse")
+        if (d.accessDenied || d.showHelp || d.connection !== "wired") return root.fail("switch")
+        d.run("mouse")
+        root.phase = 36
+      } else if (root.phase === 36) {
+        if (!d.accessDenied || d.details || d.canApply) return root.fail("mouse access")
+        d.run("mouse")
+        root.phase = 38
+      } else if (root.phase === 38) {
+        if (d.accessDenied || !d.details || d.details.slots.join() !== "15,16") return root.fail("mouse recovery")
+        d.selectDevice("keyboard")
+        d.run("scan")
+        root.phase = 40
+      } else if (root.phase === 40) {
+        if (d.details || d.canApply || d.showHelp) return root.fail("scan is not a read")
         d.run("keyboard")
         root.phase = 2
       } else if (root.phase === 2) {
@@ -115,6 +142,24 @@ ShellRoot {
         if (d.plan || d.note !== "Not written: nothing to undo.") return root.fail("second undo " + d.note)
         d.selectDevice("mouse")
         if (d.canApply) return root.fail("mouse apply")
+        d.selectDevice("keyboard")
+        d.details = {profile: "Omarchy", slots: [14, 13, 17, 18]}
+        d.clearDraft()
+        d.preview(15)
+        d.planTokens = ["A:14:15"]
+        d.mode = "plan"
+        d.finish(1, '{"error":true,"reason":"device access denied"}')
+        if (!d.accessDenied || d.details || d.planTokens.length || d.dirty || d.plan) return root.fail("stale denial")
+        d.run("scan")
+        root.phase = 42
+      } else if (root.phase === 42) {
+        d.finish(1, '{"reason":"device access denied"}')
+        if (d.accessDenied || !d.failed || d.canApply) return root.fail("malformed refusal")
+        view.active = false
+        root.phase = 44
+        view.active = true
+      } else if (root.phase === 44) {
+        if (d.failed || d.showHelp || d.accessDenied || d.details || d.connection !== "wired") return root.fail("reopen")
         console.log("RETRO_PASS")
         Qt.quit()
       }

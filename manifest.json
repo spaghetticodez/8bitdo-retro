@@ -4,7 +4,7 @@
   "name": "8BitDo Retro",
   "author": "spaghetticodez",
   "license": "MIT",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Read wired Retro devices; write keyboard button assignments with backup and confirmation.",
   "kinds": [
     "bar-widget"

@@ -1,3 +1,4 @@
+import errno
 import os
 import sys
 import unittest
@@ -9,6 +10,36 @@ from retro import mouse, sim  # noqa: E402
 
 
 class Popup(unittest.TestCase):
+    def refusal(self, args, reason):
+        with patch('builtins.print') as output:
+            self.assertEqual(r.main(args), 1)
+        output.assert_called_once_with(r.json.dumps({'error': True, 'reason': reason}))
+
+    def test_only_node_open_denial_reports_usb_access(self):
+        found = {'5200': ['hidraw1'], '5205': ['hidraw2']}
+        with patch.object(r, 'discover', return_value=found), \
+                patch.object(r.hid.Hidraw, 'exchange', side_effect=AssertionError):
+            for args in (['keyboard'], ['mouse'], ['plan', 'A:14:15'], ['apply', 'A:14:15'],
+                         ['undoplan'], ['undo', 'popup-apply-abcdefgh', '6d:69:68']):
+                for number in (errno.EPERM, errno.EACCES):
+                    with self.subTest(args=args, errno=number), patch.object(
+                            os, 'open', side_effect=PermissionError(number, 'private path')):
+                        self.refusal(args, 'device access denied')
+            for exc in (FileNotFoundError(), OSError(5, 'io'), TimeoutError()):
+                with patch.object(os, 'open', side_effect=exc):
+                    self.refusal(['keyboard'], 'failed')
+            for exc in (ValueError('bad descriptor'), PermissionError('sysfs')):
+                with patch.object(os, 'open', return_value=42), patch.object(os, 'close'), \
+                        patch.object(r.hid.Hidraw, 'verify', side_effect=exc):
+                    self.refusal(['mouse'], 'failed')
+
+    def test_backup_permissions_are_not_device_permissions(self):
+        with patch.object(r, 'open_keyboard', return_value=('test', unittest.mock.MagicMock())):
+            for name, args in [('apply_keyboard', ['apply', 'A:14:15']), ('plan_undo', ['undoplan']),
+                               ('apply_undo', ['undo', 'popup-apply-abcdefgh', '6d:69:68'])]:
+                with patch.object(r, name, side_effect=PermissionError('backup')):
+                    self.refusal(args, 'failed')
+
     def test_keyboard_allowlist(self):
         s = sim.SimKeyboard()
         self.assertEqual(r.read_keyboard(s), {'profile': 'Omarchy', 'slots': [14, 13, 17, 18]})

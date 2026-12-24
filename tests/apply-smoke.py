@@ -2,7 +2,7 @@
 
 usage: /usr/bin/python3 -B tests/apply-smoke.py
 Builds a package, swaps in tests/sim_reader.py as reader.py, walks the popup through
-read → plan → draft change drops plan → plan → write → stale refusal → undo → second undo refused, then checks the
+read denial → recovery for each device → plan → draft change drops plan → plan → write → stale refusal → undo → second undo refused, then checks the
 simulated keyboard's final state, the packets on the simulated wire and the backup.
 """
 import json
@@ -48,7 +48,10 @@ final = json.loads(state.read_text())['slots']
 writes = [l for l in tx.read_text().splitlines() if l.startswith('52 fa')]
 others = [l for l in tx.read_text().splitlines() if not l.startswith(('52 fa', '52 8'))]
 checks = {
-    'qml pass': 'RETRO_PASS' in run.stdout,
+    'qml pass': run.returncode == 0 and 'RETRO_PASS' in run.stdout and 'RETRO_FAIL' not in run.stdout,
+    'mouse read once after denial': (work / 'mouse.log').read_text().splitlines() == [
+        '00 01 04 04 01', '00 01 06 25 01', '00 01 06 12 01', '00 01 06 0d 01',
+        '00 01 06 26 01', '00 01 06 14 01 09 05 02'],
     'no Deck warnings': not any('Deck.qml' in l and ('WARN' in l or 'ERROR' in l) for l in run.stdout.splitlines()),
     'final state equals the start': final == {'108': 104, '109': 105, '116': 108, '117': 109},
     'apply then undo on the wire': writes == ['52 fa 03 0c 00 aa 09 71 6d 07 00 6a',

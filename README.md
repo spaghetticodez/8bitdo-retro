@@ -29,8 +29,9 @@ Some measured facts that may help other projects (details in [`docs/`](docs/)):
 
 ## Requirements
 
-- Linux with `hidraw`, and Python 3 (tested with 3.14). Nothing to install.
-- Read/write access to the devices' `/dev/hidraw*` nodes as your normal user. The udev rules from Valve's `steam-devices` (on Arch, the `steam-devices` package) grant it for 8BitDo devices; that is what the test machine uses. Check with `python3 -m retro scan` and `python3 -m retro show`. This project does not ship or install a udev rule.
+- Linux with `hidraw` and Python 3 (tested with 3.14). The helper uses only the standard library.
+- Read/write access to the device's configuration interface as your normal user. **Rescan** detects devices without opening them. **Read USB** checks actual access and reads settings. If it works, no further setup is needed.
+- **USB access denied?** Open **How to enable access** in the popup or see the [USB access guide](docs/usb-access.md). On Omarchy the optional `steam-devices` package supplies udev rules for 8BitDo and other hardware. The plugin never installs packages, changes permissions or runs as root.
 
 ## CLI
 

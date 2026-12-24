@@ -68,6 +68,10 @@ def identity(fd, node):
             hashlib.sha256((hid / 'report_descriptor').read_bytes()).hexdigest())
 
 
+class DeviceAccessDenied(PermissionError):
+    """The configuration node itself could not be opened for read/write."""
+
+
 class Hidraw:
     """One open, guarded hidraw node. The guard is re-checked before every request."""
 
@@ -75,7 +79,10 @@ class Hidraw:
         if not re.fullmatch(r'/dev/hidraw[0-9]+', node):
             raise ValueError('explicit /dev/hidrawN required')
         self.node, self.target, self.timeout = node, target, timeout
-        self.fd = os.open(node, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            self.fd = os.open(node, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+        except PermissionError as exc:
+            raise DeviceAccessDenied('device access denied') from exc
         try:
             self.verify()
         except BaseException:

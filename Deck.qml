@@ -14,6 +14,8 @@ Column {
   property var draft: []
   property int chosen: 0
   property bool failed: false
+  property bool accessDenied: false
+  property bool showHelp: false
   // Apply (docs/apply.md): mode of the running helper, the plan it returned and the tokens it was made from.
   property string mode: "read"
   property var plan: null
@@ -39,8 +41,15 @@ Column {
   function selectDevice(kind) {
     if (busy || kind === device) return
     device = kind
+    resetRead()
+  }
+  function resetRead() {
     details = null
+    failed = false
+    accessDenied = false
+    showHelp = false
     note = ""
+    planTokens = []
     clearDraft()
   }
   function preview(n) {
@@ -60,10 +69,7 @@ Column {
   }
   function run(action) {
     if (busy || (action !== "scan" && (action !== device || connection !== "wired"))) return
-    details = null
-    note = ""
-    clearDraft()
-    failed = false
+    resetRead()
     mode = "read"
     helper([action])
   }
@@ -163,13 +169,26 @@ Column {
     else if (value && Number.isInteger(value.written)) note = tr.t("partial").arg(value.written).arg(backup)
     else note = tr.t("refused").arg(reason)
   }
+  function finish(code, raw) {
+    // Only the helper's exact pre-exchange refusal can replace a change result.
+    if (code === 1 && connection === "wired" && raw.length <= 1024) {
+      let value = null
+      try { value = JSON.parse(raw) } catch (e) {}
+      if (value && value.error === true && value.reason === "device access denied" && Object.keys(value).length === 2) {
+        resetRead()
+        accessDenied = true
+        return
+      }
+    }
+    if (mode === "read") receive(code === 0 ? raw : "")
+    else receiveChange(code, raw)
+  }
   Process {
     id: worker
     stdout: StdioCollector { id: result; waitForEnd: true }
     stderr: StdioCollector { waitForEnd: true }
     onExited: function(code, status) {
-      if (deck.mode === "read") deck.receive(code === 0 && status === 0 ? result.text : "")
-      else deck.receiveChange(status === 0 ? code : -1, result.text)
+      deck.finish(status === 0 ? code : -1, result.text)
     }
   }
   Component.onCompleted: run("scan")
@@ -231,6 +250,7 @@ Column {
       wrapMode: Text.Wrap
       elide: Text.ElideNone
       text: deck.busy ? tr.t(deck.mode === "apply" ? "writing" : "busy") : deck.failed ? tr.t("failed")
+        : deck.accessDenied ? tr.t("denied").arg(tr.t(deck.device))
         : deck.connection !== "wired" ? tr.t(deck.connection === "receiver" ? "adapter" : deck.connection === "ambiguous" ? "multiple" : "connect")
         : !deck.details ? tr.t("ready") : deck.keys ? tr.t("profile").arg(deck.details.profile || tr.t("unnamed"))
         : tr.t("stats").arg(C.I18n.formatNumber(deck.details.dpi)).arg(C.I18n.formatNumber(deck.details.hz)).arg(C.I18n.formatNumber(deck.details.lift)).arg(deck.details.version)
@@ -241,6 +261,29 @@ Column {
       text: tr.t("read")
       bordered: true
       onClicked: deck.run(deck.device)
+    }
+  }
+  Ui.Button {
+    visible: deck.accessDenied
+    text: tr.t(deck.showHelp ? "hideHelp" : "accessHelp")
+    onClicked: deck.showHelp = !deck.showHelp
+  }
+  Column {
+    width: parent.width
+    visible: deck.accessDenied && deck.showHelp
+    spacing: C.Style.space(8)
+    Rule {}
+    Repeater {
+      model: [tr.t("accessFirst"), tr.t("accessPackage"), tr.t("accessMenu"), tr.t("accessRetry")]
+      delegate: Caption {
+        required property string modelData
+        required property int index
+        width: deck.width
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
+        text: modelData
+        font.bold: index === 2
+      }
     }
   }
   Caption {
