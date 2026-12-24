@@ -51,6 +51,15 @@ No report was pending before the write and none followed within 200 ms. This is 
 
 Nothing else arrived in the 200 ms the helper kept listening. The reply echoes class and command but starts `21`, not the `01` the vendor app requires for `5206`; its fourth byte is `01`, not the `11` of a wired read; and bytes 12 and 18, where the version sits by cable, are zero. The app would discard this report and read again (up to three reads 5 ms apart, the whole request repeated up to three times). Not established: whether this is an immediate acknowledgement from the receiver with the relayed answer following later than 200 ms, or a "no data" answer; what byte 40 means. The request was not repeated.
 
+**Measured 2026-12-24, repeat with the mouse awake: relayed reply as predicted.** Operator moved the mouse first and approved up to three sends with a 2 s listen (`python3 -B r8_receiver_repeat.py /dev/hidraw2`). The first send was enough:
+
+| TX | RX | Delay |
+|---|---|---|
+| `00 01 04 04 01` | `21 04 04 01`, zeros, byte 40 = `14` | 1.0 ms |
+| | `01 04 04 11 50 00 10 03 01 50 01 00 0a 25 02 27 17 20 0e 01` | 7.0 ms |
+
+So a mouse-addressed request gets two reports: an immediate `21 … 01` from the receiver (same bytes as in the first attempt), then the mouse's answer with first byte `01`. From the second byte on, that answer equals the wired version reply of 2026-12-19 byte for byte (firmware 10.14). In the first attempt only the immediate report came; the mouse had not been moved for a while, so a sleeping mouse is the likely reason, not measured. A reader must skip the `21` report and wait for the `01` one, and must expect none when the mouse is asleep.
+
 Not established: the fourth reply byte for mouse-addressed requests through the receiver (the app accepts `11` or `01` for the version and any value with bit 0 set for settings); whether writes (mode `04`) are relayed; whether the 2.4 GHz link has its own rate setting; anything about interface 3 (page `0xFF0B`).
 
 ## Wired keyboard measurements, 2026-12-19
