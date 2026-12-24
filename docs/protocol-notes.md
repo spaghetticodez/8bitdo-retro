@@ -144,6 +144,8 @@ Wired R8, interface 2. Before the writes: rate index 2 (1000 Hz), DPI stage 1 (1
 
 Rate ACK `21 06 0D 14`. DPI ACK `21 06 12 14`. After the rate series, revert index `02`; all 15 replies matched the pre-change snapshot. After the DPI stage, revert `01 06 12 04 06 01 b0 04`; the final 15 replies matched that same snapshot. Delivered cadence was not re-timed for 250, 4000 or 8000 Hz. The 2.4 GHz link was already measured to stay at 500 Hz when the cable setting was 1000 or 2000.
 
+Operator check the same day: the popup choices work. The popup backup immediately before that Apply was 1200 DPI and 1000 Hz (`popup-mouse-l54o9qkh`). A later read-only `reader.py mouse` on interface 2 returned 1600 DPI, 1000 Hz, lift 1, F15/F16.
+
 ## Source survey
 
 Step 0b, 2026-11-29. The following is per upstream unless confirmed above.
