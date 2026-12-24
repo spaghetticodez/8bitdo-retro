@@ -217,12 +217,13 @@ def open_mouse(found=None):
 
 def parse_mouse_tokens(tokens):
     """['hz:1000:250', 'dpi:1200:800'] -> [(field, old, new)]."""
-    if not 1 <= len(tokens) <= 2:
+    if not 1 <= len(tokens) <= 4:
         raise ValueError('bad change')
     changes, seen = [], set()
-    allowed = {'hz': set(mouse.RATE_HZ), 'dpi': set(mouse.DPI_STAGES)}
+    allowed = {'hz': set(mouse.RATE_HZ), 'dpi': set(mouse.DPI_STAGES),
+               'front': set(range(13, 25)), 'rear': set(range(13, 25))}
     for token in tokens:
-        match = re.fullmatch(r'(hz|dpi):([0-9]+):([0-9]+)', token)
+        match = re.fullmatch(r'(hz|dpi|front|rear):([0-9]+):([0-9]+)', token)
         if not match:
             raise ValueError('bad change')
         kind, old, new = match[1], int(match[2]), int(match[3])
@@ -234,13 +235,25 @@ def parse_mouse_tokens(tokens):
 
 
 def _mouse_packet(kind, new):
-    return mouse.rate_request(new) if kind == 'hz' else mouse.dpi_request(new)
+    if kind == 'hz':
+        return mouse.rate_request(new)
+    if kind == 'dpi':
+        return mouse.dpi_request(new)
+    return mouse.button_request(5 if kind == 'front' else 6, new)
+
+
+def _shown(live, kind):
+    if kind == 'front':
+        return live['slots'][0]
+    if kind == 'rear':
+        return live['slots'][1]
+    return live[kind]
 
 
 def checked_mouse(transport, changes):
     live = mouse.Mouse(transport).settings()
     for kind, old, _ in changes:
-        if live[kind] != old:
+        if _shown(live, kind) != old:
             raise ValueError('changed since read')
     return live
 
@@ -264,10 +277,12 @@ def apply_mouse(transport, tokens, root=None):
     for kind, _, new in changes:
         if kind == 'hz':
             device.set_rate(new)
-        else:
+        elif kind == 'dpi':
             device.set_dpi(new)
+        else:
+            device.set_button(5 if kind == 'front' else 6, new)
     after = device.settings()
-    applied = all(after[kind] == new for kind, _, new in changes)
+    applied = all(_shown(after, kind) == new for kind, _, new in changes)
     return {'applied': applied, 'written': len(changes), 'backup': str(folder), 'data': after}
 
 

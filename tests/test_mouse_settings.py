@@ -33,6 +33,10 @@ class Builders(unittest.TestCase):
         self.assertEqual(m.dpi_request(6400), padded('000106120406050019'))
         self.assertEqual(m.button_request(5), BUTTON_5)
         self.assertEqual(m.button_request(6), BUTTON_6)
+        self.assertEqual(m.button_request(5, 13), padded('00010610040005f1000000'))
+        self.assertEqual(m.button_request(6, 24), padded('00010610040006fc000000'))
+        with self.assertRaises(ValueError):
+            m.button_request(5, 12)
         self.assertTrue(all(p[4] == 4 and p[1] == 1 for p in
                             (RATE_500, RATE_1000, BUTTON_5, BUTTON_6)))
 
@@ -65,13 +69,15 @@ class Plan(unittest.TestCase):
         self.assertEqual(m.plan_settings(disabled, self.live(hz=500)),
                          [RATE_500, BUTTON_5, BUTTON_6])
         self.assertEqual(m.plan_settings(self.live(slots=[0, 16]), self.live()), [BUTTON_5])
+        self.assertEqual(m.plan_settings(live, self.live(slots=[13, 24])), [
+            m.button_request(5, 13), m.button_request(6, 24)])
 
     def test_refuses_before_any_packet(self):
         live = self.live()
         for desired in (
             self.live(dpi=900), self.live(lift=2), self.live(edition=0),
             self.live(version='11.03'), self.live(slots=[0, 0]),
-            self.live(slots=[15, 15]), self.live(hz=700),
+            self.live(slots=[12, 16]), self.live(hz=700),
         ):
             with self.assertRaises(ValueError):
                 m.plan_settings(live, desired)
@@ -169,10 +175,11 @@ class Popup(unittest.TestCase):
             RATE_8000.rstrip(b'\0').hex(' '), DPI_800.rstrip(b'\0').hex(' ')])
         self.assertTrue(all(packet[4] == 1 for packet in device.tx))
         root = tempfile.mkdtemp(dir=os.environ.get('TMPDIR'))
-        result = reader.apply_mouse(device, ['hz:1000:8000', 'dpi:1200:800'], root)
+        result = reader.apply_mouse(device, ['hz:1000:8000', 'dpi:1200:800', 'front:15:13'], root)
         self.assertTrue(result['applied'])
         self.assertEqual(result['data']['hz'], 8000)
         self.assertEqual(result['data']['dpi'], 800)
+        self.assertEqual(result['data']['slots'], [13, 16])
         self.assertEqual(reader.main(['mouseplan', 'hz:1000:700']), 1)
 
 

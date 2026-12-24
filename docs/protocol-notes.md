@@ -146,6 +146,8 @@ Rate ACK `21 06 0D 14`. DPI ACK `21 06 12 14`. After the rate series, revert ind
 
 Operator check the same day: the popup choices work. The popup backup immediately before that Apply was 1200 DPI and 1000 Hz (`popup-mouse-l54o9qkh`). A later read-only `reader.py mouse` on interface 2 returned 1600 DPI, 1000 Hz, lift 1, F15/F16.
 
+Side-button function bytes, same command `01 06 10 04`, same day (`backups/r8-buttons-QpOrtZ2J`). Front and rear were `F3` and `F4` (F15 and F16). Writing `F1` read back as F13 and `FC` read back as F24, on both buttons. ACK `21 06 10 14` each time. Restoring `F3` then `F4` made all 15 replies match the pre-change snapshot. F14–F23 use the same byte in between and were not each written.
+
 ## Source survey
 
 Step 0b, 2026-11-29. The following is per upstream unless confirmed above.

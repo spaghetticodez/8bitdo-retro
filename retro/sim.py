@@ -98,14 +98,15 @@ class SimMouse:
             reply[6:8] = packet[7:9]
             self.replies['stage'] = bytes(reply)
             return bytes([0x21, 0x06, 0x12, 0x14]).ljust(64, b'\0')
-        if packet in (ms.button_request(5), ms.button_request(6)):
+        if packet in tuple(ms.button_request(index, fkey)
+                           for index in (5, 6) for fkey in range(13, 25)):
             reply = bytearray(self.replies['buttons-5'])
             if len(reply) < 16:
                 raise NotModelled('button reply too short to update')
             if packet[6] == 5:
-                reply[8], reply[9] = 9, 0xF3
+                reply[8], reply[9] = 9, packet[7]
             else:
-                reply[14], reply[15] = 10, 0xF4
+                reply[14], reply[15] = 10, packet[7]
             self.replies['buttons-5'] = bytes(reply)
             return bytes([0x21, 0x06, 0x10, 0x14]).ljust(64, b'\0')
         raise NotModelled('mouse packet ' + bytes(packet[:8]).hex(' '))

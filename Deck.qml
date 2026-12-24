@@ -31,7 +31,8 @@ Column {
   readonly property var changes: !dirty ? [] : draft.map((v, i) => i).filter(i => draft[i] !== details.slots[i])
   readonly property bool canApply: connection === "wired" && !busy && details !== null && (
     keys ? dirty && !conflict && details.profile !== "" && changes.every(i => details.slots[i] >= 0)
-         : mouseDirty && dpiChoices.indexOf(draftDpi) >= 0 && rateChoices.indexOf(draftHz) >= 0)
+         : (mouseDirty || dirty) && !conflict && dpiChoices.indexOf(draftDpi) >= 0
+           && rateChoices.indexOf(draftHz) >= 0 && draft.every(n => n >= 13 && n <= 24))
   readonly property var dpiChoices: [800, 1200, 1600, 2400, 3200, 6400]
   readonly property var rateChoices: [250, 500, 1000, 2000, 4000, 8000]
   property int draftDpi: 0
@@ -87,6 +88,8 @@ Column {
       ? changes.map(i => slotIds[i] + ":" + details.slots[i] + ":" + draft[i])
       : [].concat(draftHz !== details.hz ? ["hz:" + details.hz + ":" + draftHz] : [])
            .concat(draftDpi !== details.dpi ? ["dpi:" + details.dpi + ":" + draftDpi] : [])
+           .concat(draft[0] !== details.slots[0] ? ["front:" + details.slots[0] + ":" + draft[0]] : [])
+           .concat(draft[1] !== details.slots[1] ? ["rear:" + details.slots[1] + ":" + draft[1]] : [])
     plan = null
     note = ""
     planTokens = tokens
@@ -122,6 +125,10 @@ Column {
     const stages = {800: "00 20 03", 1200: "01 b0 04", 1600: "02 40 06", 2400: "03 60 09", 3200: "04 80 0c", 6400: "05 00 19"}
     if (field === "hz" && rates[value])
       return "00 01 06 0d 04 06 0" + rates[value] + " 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 40 1f"
+    if (field === "front" || field === "rear") {
+      const fn = (228 + value).toString(16)
+      return "00 01 06 10 04 00 " + (field === "front" ? "05" : "06") + " " + fn + " 00 00 00"
+    }
     return field === "dpi" && stages[value] ? "00 01 06 12 04 06 " + stages[value] : ""
   }
   function validShown(d) {
@@ -431,7 +438,7 @@ Column {
         }
       }
     }
-    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.keys ? (deck.dirty ? "notice" : "pick") : (deck.dirty ? "sidepreview" : "mousenotice")) }
+    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.keys ? (deck.dirty ? "notice" : "pick") : ((deck.dirty || deck.mouseDirty) ? "mousenotice" : "pick")) }
     Ui.Button {
       visible: deck.canApply && !deck.plan
       bordered: true
@@ -454,7 +461,9 @@ Column {
           required property var modelData
           width: parent.width
           Caption {
-            text: modelData.slot
+            text: modelData.field === "front" || modelData.field === "rear"
+              ? tr.t(modelData.field) + ":  F" + modelData.from + "  →  F" + modelData.to
+              : modelData.slot
               ? tr.t(deck.labels[deck.slotIds.indexOf(modelData.slot)]) + ":  " + deck.target(modelData.from) + "  →  " + deck.target(modelData.to)
               : modelData.from + "  →  " + modelData.to + (modelData.field === "hz" ? " Hz" : " DPI")
           }

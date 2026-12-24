@@ -6,7 +6,7 @@ Reply to a read: 21 class command 11 + payload. Write ACK: 21 class command 14.
 
 The only writes that can be built are the measured ones: any reported poll rate
 (250, 500, 1000, 2000, 4000, 8000 Hz), a DPI stage from the reported table
-(800, 1200, 1600, 2400, 3200, 6400), and side buttons 5 and 6 to F15 and F16.
+(800, 1200, 1600, 2400, 3200, 6400), and either side button to F13–F24.
 Factory reset, custom DPI values, lift, wheel, name and every other button
 cannot be built.
 """
@@ -66,13 +66,15 @@ def dpi_request(dpi):
     return _frame([1, 6, 0x12, 4, 6, index, *struct.pack('<H', dpi)])
 
 
-def button_request(index):
-    """Measured side-button write: 5 → F15, 6 → F16. No other target."""
-    try:
-        fn = BUTTON_FN[index]
-    except (KeyError, TypeError):
-        raise ValueError('button write not measured') from None
-    return _frame([1, 6, 0x10, 4, 0, index, *struct.pack('<I', fn)])
+def button_request(index, fkey=None):
+    """Side button 5 or 6 to F13–F24. The default is the measured F15/F16 pair."""
+    if index not in (5, 6):
+        raise ValueError('button write not measured')
+    if fkey is None:
+        fkey = 15 if index == 5 else 16
+    if not isinstance(fkey, int) or isinstance(fkey, bool) or not 13 <= fkey <= 24:
+        raise ValueError('button write not measured')
+    return _frame([1, 6, 0x10, 4, 0, index, *struct.pack('<I', 228 + fkey)])
 
 
 def check_write_ack(kind, reply):
@@ -83,8 +85,8 @@ def check_write_ack(kind, reply):
 def plan_settings(live, desired):
     """Packets to make `live` match `desired`. Sends nothing.
 
-    Only a reported poll rate, a reported DPI stage, and side buttons toward
-    F15/F16 may differ. Order: rate, DPI stage, button 5, button 6.
+    Only a reported poll rate, a reported DPI stage, and side buttons F13–F24
+    may differ. Order: rate, DPI stage, button 5, button 6.
     """
     for side in (live, desired):
         slots = side.get('slots')
@@ -101,9 +103,9 @@ def plan_settings(live, desired):
                               (6, live['slots'][1], desired['slots'][1])):
         if have == want:
             continue
-        if want != (15 if index == 5 else 16):
+        if not 13 <= want <= 24:
             raise ValueError('button target not measured')
-        packets.append(button_request(index))
+        packets.append(button_request(index, want))
     return packets
 
 
@@ -158,8 +160,8 @@ class Mouse:
         check_write_ack('dpi', reply)
         return reply
 
-    def set_button(self, index):
-        """Send one measured side-button write. No retry."""
-        reply = self.t.exchange(button_request(index))
+    def set_button(self, index, fkey=None):
+        """Send one side-button write. No retry."""
+        reply = self.t.exchange(button_request(index, fkey))
         check_write_ack('button', reply)
         return reply
