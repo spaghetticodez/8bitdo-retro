@@ -85,9 +85,19 @@ The operator wants a backup of each device's firmware before anything is updated
 
 Order that keeps a way back: record the running version on arrival, fetch that exact version twice and compare hashes, and only then let anything update the device. If the server does not offer the shipped version, the device is not updated until another copy or a read-out route exists.
 
+## Keyboard receiver inventory (2026-12-24)
+
+`lsusb -d 2dc8:` identified `2dc8:5201` (USB revision 1.03 in sysfs). Reading `bInterfaceNumber` and `report_descriptor` under `/sys/class/hidraw/hidraw*/device` and its parent showed 00 mouse (81 bytes), 01 usage page `0x8c` (82 bytes), 02 keyboard (245 bytes). `cmp` confirmed receiver 01 and wired keyboard 02 have identical report descriptors. This does not establish that the receiver forwards wired commands.
+
+With cable and receiver both attached, `/usr/bin/python3 -EsB reader.py scan` at `5b51299` reported keyboard `wired`. `retro.hid.discover()` found the receiver via interface 02, which is **keyboard input**, not the vendor interface. No HID reports were sent or input recorded.
+
+After unplugging the keyboard cable and switching to 2.4 GHz, `lsusb -d 2dc8:` showed `5201` and the wired mouse `5205`, no `5200`. The same scan returned keyboard `receiver`, mouse `wired`. All three receiver report descriptors matched the earlier sysfs bytes. This detects a USB receiver, not radio link status or working button mappings.
+
+Wireless button check (2026-12-24, `/usr/bin/python3 -B check_buttons.py`, private read-only helper): cable absent, heart LED on per operator, receiver `5201` interface 02 verified by descriptor. In separate prompts, built-in A → F14, built-in B → F13, external A → F17 and external B → F18 each produced two presses and two releases. Only F13–F24 transitions were counted. On the OFF → 2.4 GHz retest that day, the operator reported the heart LED on. Repeating the same command with the cable absent gave identical counts for all four buttons. This verifies wireless output after the switch cycle, not configuration through the receiver.
+
 ## Not measured
 
-- IDs and HID descriptors for keyboard receiver and both Bluetooth modes.
+- IDs and HID descriptors for both Bluetooth modes.
 - Detailed tests of keys, knob, media keys, mouse buttons, DPI button and battery reporting.
 - Keyboard firmware version (USB revision alone is insufficient).
 - The mouse's microcontroller. The keyboard's is per upstream only.

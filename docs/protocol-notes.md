@@ -2,6 +2,41 @@
 
 > Lab notes, kept as recorded. "Operator" is the owner of the test devices; `~/8bitdo-retro-data/` is their local data folder. `keyboard_read.py`, `mouse_read.py` and the restore script named in older entries were the first versions of what is now `python3 -m retro`.
 
+## Receiver selection in Ultimate Software V2 for Windows 1.40 (static, 2026-12-24)
+
+[Vendor download](https://app.8bitdo.com/Ultimate-Software-V2/), `8BitDo_Ultimate_Software_V2_Windows_V1.40.zip`, 160736306 bytes, SHA-256 `b1ae79c5925d9cdbe8576f75f70605c8d0ff5e355bf152c2588185363c36f7e1`. Inspected the bundled managed assembly as data with a private Python metadata/IL reader (`python3 -B verify.py`). Offsets below are decimal IL offsets within methods, not USB bytes. No vendor code executed or traffic captured.
+
+- Keyboard: `SelectPlatform.refreshController` at 172–177 skips the normal selectable-index addition at 733–739 for `5201`. `Switch.start` at 638–643 also skips it. `SelectPlatform.isCurrentPlatform` at 695–700 gates the Retro 87 settings path on `5200`, not `5201`. The separate `520a` receiver case belongs to the Retro 108. `HIDManage.readGamePadNewVersion` at 4798–4806 recognizes `5201` for version handling; that does not establish profile access.
+- R8: `5206` also skips the ordinary addition, but `refreshController` at 1089–1130 adds it back conditionally after `readMouseRRConnect`. `isCurrentPlatform` at 2566–2675 routes both `5205` and `5206` to `readMouse`. The mouse settings path includes DPI and rate reads. This is a lead, not a measured receiver protocol.
+
+Keep Retro 87 configuration wired. The Windows UI path is evidence about software support, not proof of hardware impossibility. No wireless packet is authorized by this analysis.
+
+### R8 through the `5206` receiver, per the vendor app (static, 2026-12-24)
+
+Same archive. The native packet library (`8BitDoAdvance.dll`, 9530368 bytes, SHA-256 `b84fb5be30abf45cff1947e619d5d0d5b71163fd39716a090f763a425f59f3e3`) was disassembled as data with `objdump`; a private script (`python3 -B verify_mouse.py`) asserts every instruction cited here and compares the vendor's read requests with `retro.mouse.request()`. **Nothing below has been sent to or seen from a device.** These are hypotheses until the receiver answers them.
+
+All requests are 65 bytes on Windows: a zero report id, then 64 bytes. Only the receiver's interface 2 has unnumbered 64-byte reports, and its descriptor is byte-identical to the wired mouse's interface 2 (inventory of 2026-12-19), so that is the inferred target. The app's own device filter was not traced.
+
+The first body byte selects who answers:
+
+| First byte | Answered by | Reply starts |
+|---|---|---|
+| `01` | the mouse (by cable, or relayed by the receiver) | `21` by cable (measured), `01` through `5206` |
+| `06` | the receiver itself | a byte with bit 1 or 2 set; `26` in the version reply |
+
+| Purpose | Request body | Reply the app accepts | Source |
+|---|---|---|---|
+| Is a mouse linked? | `06 03 0a 01` | `xx 03 0a 11 01` = linked; fifth byte not `01` = not linked. `xx & 06` must be non-zero | native `readMouseRRConnect`: write, sleep 10 ms, up to 10 reads 5 ms apart, whole attempt repeated up to 30 times |
+| Receiver version, sent only while no mouse is linked | `06 02 03 01` | `26 02 03 11 …`, version = byte 12 `.` byte 18 | managed `HIDManage.readGamePadNewVersion` 8066–8194 |
+| Mouse version | `01 04 04 01` (the wired request) | `21 04 04` by cable, `01 04 04` through `5206`; fourth byte `11` or `01`; version = byte 12 `.` byte 18 | same method 8239–8410. The wired reply measured on 2026-12-19 has `0a` and `0e` at those offsets = 10.14 |
+| Settings reads (rate, DPI table, stage, lift, wheel speed and direction, left mode, buttons, name) | identical to the wired requests: `01 06 cmd 01 params` | first byte `01` for `5206`, `21` for `5205`; then class and command echoed; fourth byte must have the mode bit set; 60 payload bytes follow | native request builder and reply check shared by `ReadRate`, `ReadDpi`, `ReadDpiIndex`, `ReadLod`, `ReadWheelSpeed`, `ReadWheelForWard`, `ReadLeftMode`, `ReadMapKey`, `ReadProfile`; up to 10 reads 20 ms apart |
+
+The request builder has no branch on the product id, so the app sends the receiver the same settings requests it sends by cable. Only the reply check differs. This agrees with openbitdo's note that receiver replies start `01`.
+
+The app lists `5206` as configurable only after the link check returns linked, and then closes and reopens the device. A settings request with no mouse linked is therefore something the vendor app never sends.
+
+Not established: the fourth reply byte through the receiver (the app accepts `11` or `01` for the version and any value with bit 0 set for settings); whether writes (mode `04`) are relayed; whether the 2.4 GHz link has its own rate setting; anything about interface 3 (page `0xFF0B`).
+
 ## Wired keyboard measurements, 2026-12-19
 
 Operator confirmed selector OFF. Ran `python3 -B keyboard_read.py /dev/hidraw2 QUERY` separately in table order on `2dc8:5200` interface 2. Each side is 33 bytes, zero-filled after the bytes shown. No retries, switch packet, firmware or settings changes. Raw first replies in `~/8bitdo-retro-data/backups/keyboard-*/` (one private directory per query).

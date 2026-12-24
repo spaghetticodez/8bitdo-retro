@@ -21,7 +21,7 @@ The attached page summary for openbitdo said BSD-3-Clause, Rust and 3 stars. The
 
 | Repo | Licence | Last push | Language | What it covers |
 |---|---|---|---|---|
-| paulocezarvjr/8bitdo-linux | none stated | 2026-06-17 | Python, JavaScript (WebHID) | Same three device families as the operator's. Keyboard read + remap through the receiver `5201`; R8 receiver `5206` descriptors only, "from scratch" |
+| paulocezarvjr/8bitdo-linux | none stated | 2026-06-17 | Python, JavaScript (WebHID) | Correction (2026-12-24, `ccc8fa9`): README labels `5201` verified, but `tools/kbd_read.py` accepts only `5200`/`5209`, `docs/protocol-findings.md` reports a wired read, and `webapp/README.md` requires a cable. Receiver descriptors, not verified receiver reads. R8 receiver `5206` descriptors only. |
 | Gdsimms/omarchy-8bitdo-kbd | README: GPL-3.0-or-later | 2026-08-20 | QML, Python | Omarchy plugin: visual key mapper for `5200`/`5209`, vendors goncalor's client. No macros |
 | JoelNichols/8bitdo-keymap | GPL-3.0 | 2026-04-04 | JavaScript (Electron) | GUI mapper for `5200`/`5209` on goncalor's protocol. Installs udev rules through polkit on first launch |
 | ascendedent/8bitdo-Linux-Software | none stated | 2026-09-24 | Python | Controllers only. Careful write-up of what Ultimate Software V2 sends, and read-only tooling |
