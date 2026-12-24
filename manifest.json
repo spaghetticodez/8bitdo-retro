@@ -4,8 +4,8 @@
   "name": "8BitDo Retro",
   "author": "spaghetticodez",
   "license": "MIT",
-  "version": "0.6.0",
-  "description": "Read wired Retro devices; write keyboard button assignments and R8 mouse DPI stage, poll rate and side buttons, with backup and confirmation.",
+  "version": "0.7.0",
+  "description": "Read Retro devices by USB and the R8 mouse over 2.4 GHz; write keyboard button assignments and R8 DPI stage, poll rates and side buttons, with backup and confirmation.",
   "kinds": [
     "bar-widget"
   ],

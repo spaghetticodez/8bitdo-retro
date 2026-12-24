@@ -101,6 +101,10 @@ python3 -B tests/apply-smoke.py              # popup Apply/Undo, offscreen again
 | `docs/apply.md` | design and threat review of the popup's Apply and Undo |
 | `docs/prior-art.md` | other projects for these devices, and their licences |
 
+## Changelog
+
+See [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Credits
 
 [ThatCrispyToast/8bitdo_linux](https://github.com/ThatCrispyToast/8bitdo_linux) (MIT) was the protocol reference; its commands were re-checked on hardware here, and no code was copied from it. The other projects in [`docs/prior-art.md`](docs/prior-art.md) were read for facts only.
