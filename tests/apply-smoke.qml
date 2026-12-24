@@ -241,9 +241,28 @@ ShellRoot {
         d.receive(radio({link: "linked", data: shown}))
         if (d.failed || !d.details || d.details.hz !== 500 || d.link !== "linked") return root.fail("radio read")
         d.preview(17)
+        if (d.dirty || d.canApply) return root.fail("radio buttons")
+        for (const hz of [8000, 123, 500]) {
+          d.draftHz = hz
+          if (d.canApply) return root.fail("radio rate " + hz)
+        }
+        d.draftDpi = 800
         d.draftHz = 1000
-        d.requestPlan()
-        if (d.dirty || d.canApply || d.busy || d.plan || d.planTokens.length) return root.fail("radio write")
+        if (d.canApply) return root.fail("radio dpi")
+        d.draftDpi = 1600
+        if (!d.canApply) return root.fail("radio rate")
+        const wireless = "00 01 06 0d 04 05 02 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 00 00"
+        const cable = "00 01 06 0d 04 06 02 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 40 1f"
+        if (d.mousePacket("hz", 1000) !== wireless || d.mousePacket("hz", 8000) !== ""
+            || d.mousePacket("dpi", 800) !== "" || d.mousePacket("front", 17) !== "") return root.fail("radio packet")
+        for (const packet of [cable, wireless]) {
+          d.mode = "plan"
+          d.planTokens = ["hz:500:1000"]
+          d.receiveChange(0, JSON.stringify({plan: [{field: "hz", from: 500, to: 1000, packet: packet}]}))
+          if ((d.plan !== null) !== (packet === wireless)) return root.fail("radio plan " + packet)
+        }
+        d.cancelPlan()
+        d.mode = "read"
         d.receive(radio({link: "asleep"}))
         if (d.failed || d.details || d.link !== "asleep" || !d.readable) return root.fail("radio asleep")
         d.receive(radio({link: "off"}))

@@ -18,13 +18,13 @@ Tested on one unit of each device, connected **by USB cable**, on Arch-based Lin
 | Retro Mechanical Keyboard (85HE layout), cable | `2dc8:5200` | ✅ profile name, volume, flags, remaps, macro list | ✅ key remaps; backup and restore | Remaps only stick while a named profile is active (heart LED on) |
 | Retro R8 Mouse (N Edition, firmware 10.14), cable | `2dc8:5205` | ✅ version, DPI, polling rate, lift-off, buttons | ✅ popup only: DPI stage, polling rate, right side buttons F13–F24 | A backup file is saved first; there is no mouse restore or undo |
 | Keyboard 2.4 GHz receiver | `2dc8:5201` | ❌ | ❌ | Typing and remaps made by cable work wirelessly; configuration needs the cable (the vendor app does the same) |
-| R8 2.4 GHz receiver | `2dc8:5206` | ✅ popup: version, DPI, wireless polling rate, lift-off, side buttons | ❌ not tested | Works as a normal mouse; button remaps made by cable carry over. The mouse must be awake to answer |
+| R8 2.4 GHz receiver | `2dc8:5206` | ✅ popup: version, DPI, wireless polling rate, lift-off, side buttons | ✅ popup: wireless polling rate (250–4000 Hz) only | Works as a normal mouse; button remaps made by cable carry over. The mouse must be awake to answer |
 | Bluetooth (either device) | | ❌ not tested | ❌ | |
 | Firmware updates | | ❌ | ❌ | Out of scope until a recovery path for a failed flash is known |
 
 Some measured facts that may help other projects (details in [`docs/`](docs/)):
 
-- The R8 delivers exactly its configured polling rate by cable (1000 Hz → 1000 reports/s, 2000 Hz → 2000/s). Through the 2.4 GHz receiver it delivered **500/s whatever the cable setting was**: the mouse keeps a separate wireless rate (read back as 500 Hz, with five choices up to 4000 Hz), and the rate set by cable governs the wired link only.
+- The R8 delivers exactly its configured polling rate by cable (1000 Hz → 1000 reports/s, 2000 Hz → 2000/s). Through the 2.4 GHz receiver it delivered **500/s whatever the cable setting was**: the mouse keeps a separate wireless rate (500 Hz as found, five choices up to 4000 Hz, settable through the receiver; 1000 Hz then delivered 1000/s), and the rate set by cable governs the wired link only.
 - On the keyboard, mapping a key to itself removes its remap. That is how `restore` undoes a mapping, rather than with a factory reset.
 
 ## Requirements

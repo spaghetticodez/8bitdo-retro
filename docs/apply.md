@@ -71,15 +71,15 @@ Same plan → confirm → write → read-back flow, through `reader.py mouseplan
 
 The backup path is accepted when it is an absolute path of at most 4096 characters without control characters (spaces and non-ASCII characters are fine) and is rendered as plain text.
 
-## Mouse through the 2.4 GHz receiver (read-only)
+## Mouse through the 2.4 GHz receiver
 
 Measured 2026-12-24 (`docs/protocol-notes.md`). With the mouse on its receiver `5206` and no cable, Read asks the receiver whether a mouse is linked and, only if so, sends the same six read requests as by cable to the receiver's interface 2 (same product, interface and descriptor guard as the cable path, with product `5206`). The helper answers with `link`: `linked` plus the values, `off` (no mouse linked; no mouse request is sent), or `asleep` (the receiver took the request but the mouse did not answer; nothing is retried).
 
-No write through the receiver has been measured, so none exists: the library refuses to build one for a relayed mouse, `mouseplan` / `mouseapply` still require a single wired mouse, and the popup shows the wireless values without the choosers or Apply. The rate shown is the wireless one, which is a separate setting from the cable rate. With cable and receiver both attached, the cable is used. Two receivers are not read.
+The rate shown is the wireless one, a separate setting from the cable rate, and it is the only thing that can be written through the receiver: all five wireless rates (250–4000 Hz) were written, acknowledged and read back on 2026-12-24. `mouseplan` / `mouseapply` open the receiver only when every token is `hz` with both values among those five; any other token, 8000 Hz, or two receivers is refused with `no single wired mouse` before anything opens. The flow is the cable one (re-read, backup `popup-mouse-*/before.json`, one write, mouse acknowledgement `01 06 0d 14`, read-back), with two more refusals before the write: `mouse not linked` and `mouse asleep`. If the mouse stops answering after the write, the result is `uncertain`, as by cable. The popup offers the five wireless rates and shows the packet, which differs from the cable packet (count `05`, five-entry table), so a cable packet in a wireless plan is refused by the popup. DPI stage and side buttons through the receiver are not measured: the library cannot send them for a relayed mouse and the popup hides those choosers. With cable and receiver both attached, the cable is used.
 
 ## Not covered
 
-Mouse undo or restore, other mouse settings, macros, unmapping (back to the original key) as an Apply target, other jacks, writes through the mouse receiver, the keyboard receiver, Bluetooth.
+Mouse undo or restore, other mouse settings, macros, unmapping (back to the original key) as an Apply target, other jacks, DPI and button writes through the mouse receiver, the keyboard receiver, Bluetooth.
 
 ## Undo verification (no hardware), 0.3.0
 

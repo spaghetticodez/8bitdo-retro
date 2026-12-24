@@ -119,7 +119,7 @@ class SimReceiver:
     """R8 receiver with a linked mouse: the link check and relayed reads, as measured 2026-12-24.
 
     `awake=False`: only the receiver's immediate report comes, as seen once with an idle mouse.
-    The not-linked reply and every write are not measured."""
+    The wireless rate write is modelled; the not-linked reply and other writes are not measured."""
 
     def __init__(self, linked=True, awake=True):
         self.linked, self.awake = linked, awake
@@ -143,6 +143,15 @@ class SimReceiver:
                 now[4:40] = packet[5:41]  # parameters echoed
                 now[40] = 0x14
                 return bytes(now)
+        if packet in tuple(ms.rate_request(hz, relayed=True) for hz in ms.RADIO_RATES):
+            if self.awake:
+                reply = bytearray(self.replies['rate'])
+                reply[5] = packet[6]
+                self.replies['rate'] = bytes(reply)
+                self.pending.append((bytes([0x01, 0x06, 0x0D, 0x14]) + packet[5:21]).ljust(64, b'\0'))
+            now = bytearray(64)
+            now[0], now[1:40], now[40] = 0x21, packet[2:41], 0x14
+            return bytes(now)
         raise NotModelled('receiver packet ' + bytes(packet[:8]).hex(' '))
 
     def receive(self):

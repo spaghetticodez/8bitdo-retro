@@ -27,7 +27,7 @@ Column {
   readonly property var labels: keys ? ["builtA", "builtB", "superA", "superB"] : ["front", "rear"]
   readonly property var slotIds: ["A", "B", "K1", "K2"]
   readonly property string connection: links[device] || "absent"
-  // 2.4 GHz: the mouse can be read through its receiver, never written (docs/apply.md).
+  // 2.4 GHz: the mouse is read through its receiver; only its wireless rate can be written (docs/apply.md).
   property string link: ""
   readonly property bool radio: device === "mouse" && connection === "receiver"
   readonly property bool readable: connection === "wired" || radio
@@ -39,13 +39,17 @@ Column {
     : keys ? (details.profile === "" ? "blockedProfile" : changes.some(i => details.slots[i] < 0) ? "blockedOther" : "")
     : changes.some(i => details.slots[i] < 13) ? "blockedSide"
     : draftDpi !== details.dpi && dpiChoices.indexOf(details.dpi) < 0 ? "blockedDpi" : ""
-  readonly property bool canApply: connection === "wired" && !busy && details !== null && blocked === "" && !conflict && (
-    keys ? dirty
+  readonly property bool canApply: !busy && details !== null && blocked === "" && !conflict && (
+    radio ? !dirty && draftDpi === details.dpi && draftHz !== details.hz
+            && radioRates.indexOf(draftHz) >= 0 && radioRates.indexOf(details.hz) >= 0
+    : connection !== "wired" ? false
+    : keys ? dirty
          : (mouseDirty || dirty) && changes.every(i => draft[i] >= 13 && draft[i] <= 24)
            && (draftDpi === details.dpi || dpiChoices.indexOf(draftDpi) >= 0)
            && (draftHz === details.hz || rateChoices.indexOf(draftHz) >= 0))
   readonly property var dpiChoices: [800, 1200, 1600, 2400, 3200, 6400]
   readonly property var rateChoices: [250, 500, 1000, 2000, 4000, 8000]
+  readonly property var radioRates: [250, 500, 1000, 2000, 4000]
   property int draftDpi: 0
   property int draftHz: 0
   readonly property bool mouseDirty: !keys && details !== null && (draftDpi !== details.dpi || draftHz !== details.hz)
@@ -136,6 +140,9 @@ Column {
   function mousePacket(field, value) {
     const rates = {250: "0", 500: "1", 1000: "2", 2000: "3", 4000: "4", 8000: "5"}
     const stages = {800: "00 20 03", 1200: "01 b0 04", 1600: "02 40 06", 2400: "03 60 09", 3200: "04 80 0c", 6400: "05 00 19"}
+    if (field === "hz" && radio)
+      return radioRates.indexOf(value) < 0 ? "" : "00 01 06 0d 04 05 0" + rates[value] + " 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 00 00"
+    if (radio) return ""
     if (field === "hz" && rates[value])
       return "00 01 06 0d 04 06 0" + rates[value] + " 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 40 1f"
     if (field === "front" || field === "rear") {
@@ -435,11 +442,12 @@ Column {
     Caption { width: parent.width; color: C.Color.accent; visible: deck.conflict; text: tr.t("conflict") }
     Column {
       width: parent.width
-      visible: !deck.keys && !deck.radio
+      visible: !deck.keys
       spacing: C.Style.space(6)
-      Caption { text: tr.t("dpiLabel"); font.bold: true }
+      Caption { text: tr.t("dpiLabel"); font.bold: true; visible: !deck.radio }
       GridLayout {
         width: parent.width
+        visible: !deck.radio
         columns: 6
         Repeater {
           model: deck.dpiChoices
@@ -455,12 +463,12 @@ Column {
           }
         }
       }
-      Caption { text: tr.t("rateLabel"); font.bold: true }
+      Caption { text: tr.t(deck.radio ? "rateRadio" : "rateLabel"); font.bold: true }
       GridLayout {
         width: parent.width
         columns: 6
         Repeater {
-          model: deck.rateChoices
+          model: deck.radio ? deck.radioRates : deck.rateChoices
           delegate: Ui.Button {
             required property int modelData
             Layout.fillWidth: true
@@ -474,7 +482,7 @@ Column {
         }
       }
     }
-    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan && !deck.radio; text: tr.t(deck.blocked !== "" ? deck.blocked : deck.keys ? (deck.dirty ? "notice" : "pick") : ((deck.dirty || deck.mouseDirty) ? "mousenotice" : "pick")) }
+    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.blocked !== "" ? deck.blocked : deck.radio ? (deck.mouseDirty ? "mousenotice" : "radioPick") : deck.keys ? (deck.dirty ? "notice" : "pick") : ((deck.dirty || deck.mouseDirty) ? "mousenotice" : "pick")) }
     Ui.Button {
       visible: deck.canApply && !deck.plan
       bordered: true
@@ -490,7 +498,7 @@ Column {
       width: parent.width
       visible: deck.plan !== null
       spacing: C.Style.space(4)
-      Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; font.bold: true; text: tr.t(deck.mode === "undoplan" ? "confirmundo" : (deck.keys ? "confirm" : "confirmMouse")) }
+      Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; font.bold: true; text: tr.t(deck.mode === "undoplan" ? "confirmundo" : (deck.keys ? "confirm" : deck.radio ? "confirmRadio" : "confirmMouse")) }
       Repeater {
         model: deck.plan || []
         delegate: Column {

@@ -14,8 +14,10 @@ Through the 2.4 GHz receiver (2dc8:5206, interface 2; measured 2026-12-24) the r
 requests are the same. The receiver answers at once with 21 class command 01, then
 relays the mouse's reply, which starts 01 instead of 21. No relayed reply means the
 mouse is asleep or off. The receiver itself answers the link check 06 03 0a 01 with
-26 03 0a 11 01 when a mouse is linked. The wireless rate table has five entries
-(no 8000 Hz). No write through the receiver has been measured, so none can be sent.
+26 03 0a 11 01 when a mouse is linked. The wireless link has its own rate setting
+with five entries (no 8000 Hz). The only write that can be sent through the receiver
+is that rate (all five measured 2026-12-24): the cable packet with count 5 and the
+five-entry table, acknowledged by the mouse with 01 06 0d 14.
 """
 import struct
 
@@ -39,6 +41,8 @@ SETTINGS = ('version', 'edition', 'stage', 'rate', 'lift', 'buttons-5')
 # Rate write carries this table. Every index was round-tripped on 2026-12-19 or 2026-12-24.
 RATE_HZ = {250: 0, 500: 1, 1000: 2, 2000: 3, 4000: 4, 8000: 5}
 RATE_TABLE = struct.pack('<6H', 250, 500, 1000, 2000, 4000, 8000)
+# Through the receiver: five rates, same order; the sixth table word is zero.
+RADIO_RATES = (250, 500, 1000, 2000, 4000)
 # Active stage only. The six values are the table this mouse reported; custom values are not written.
 DPI_STAGES = (800, 1200, 1600, 2400, 3200, 6400)
 # Write index 5/6; the read-back uses internal indices 9/10 (measured).
@@ -62,13 +66,18 @@ def _frame(body):
     return bytes([0]) + body.ljust(64, b'\0')
 
 
-def rate_request(hz):
-    """Measured rate write. `hz` is one of the six rates the mouse reports."""
+def rate_request(hz, relayed=False):
+    """Measured rate write. `hz` is one of the rates the mouse reports for that connection:
+    six by cable, five through the receiver (the wireless rate)."""
     try:
         index = RATE_HZ[hz]
     except (KeyError, TypeError):
         raise ValueError('rate write not measured') from None
-    return _frame([1, 6, 0x0D, 4, 6, index, 0, 0, 0, 0, *RATE_TABLE])
+    if not relayed:
+        return _frame([1, 6, 0x0D, 4, 6, index, 0, 0, 0, 0, *RATE_TABLE])
+    if isinstance(hz, bool) or hz not in RADIO_RATES:
+        raise ValueError('rate write not measured')
+    return _frame([1, 6, 0x0D, 4, 5, index, 0, 0, 0, 0, *RATE_TABLE[:10]])
 
 
 def dpi_request(dpi):
@@ -101,8 +110,8 @@ def shown_packet(packet):
     return packet[:end].hex(' ')
 
 
-def check_write_ack(kind, reply):
-    if len(reply) != 64 or reply[:4] != WRITE_ACK[kind]:
+def check_write_ack(kind, reply, lead=0x21):
+    if len(reply) != 64 or reply[:4] != bytes([lead]) + WRITE_ACK[kind][1:]:
         raise ValueError(f'no {kind} ack')
 
 
@@ -163,7 +172,7 @@ def parse_settings(data, rates=6):
 
 
 class Mouse:
-    """`relayed=True`: the transport is the 2.4 GHz receiver. Reads only."""
+    """`relayed=True`: the transport is the 2.4 GHz receiver: reads and the wireless rate."""
 
     def __init__(self, transport, relayed=False):
         self.t, self.relayed = transport, relayed
@@ -177,17 +186,22 @@ class Mouse:
             raise ValueError('unexpected link reply')
         return reply[4] == 1
 
-    def read(self, query):
-        reply = self.t.exchange(request(query))
-        if not self.relayed:
-            check_reply(query, reply)
-            return reply
-        if len(reply) != 64 or reply[:4] != bytes([0x21, *QUERIES[query][:2], 0x01]):
-            raise ValueError(f'unexpected receiver report for {query}')
+    def _relayed(self, packet):
+        """One request through the receiver: its immediate report, then the mouse's answer."""
+        reply = self.t.exchange(packet)
+        if len(reply) != 64 or reply[:4] != bytes([0x21, *packet[2:5]]):
+            raise ValueError('unexpected receiver report')
         try:
-            reply = self.t.receive()
+            return self.t.receive()
         except TimeoutError:
             raise Asleep('mouse did not answer; no retry') from None
+
+    def read(self, query):
+        if not self.relayed:
+            reply = self.t.exchange(request(query))
+            check_reply(query, reply)
+            return reply
+        reply = self._relayed(request(query))
         check_reply(query, reply, 0x01)
         return reply
 
@@ -199,8 +213,11 @@ class Mouse:
             raise ValueError('write through receiver not measured')
 
     def set_rate(self, hz):
-        """Send one measured rate write. No retry."""
-        self._cable_only()
+        """Send one measured rate write (the wireless rate when relayed). No retry."""
+        if self.relayed:
+            reply = self._relayed(rate_request(hz, relayed=True))
+            check_write_ack('rate', reply, 0x01)
+            return reply
         reply = self.t.exchange(rate_request(hz))
         check_write_ack('rate', reply)
         return reply

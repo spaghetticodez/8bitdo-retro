@@ -86,13 +86,49 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(ValueError):
             mouse.Mouse(Scripted(VERSION)).read('version')
 
-    def test_no_write_can_be_sent_through_the_receiver(self):
+    def test_only_the_rate_can_be_written_through_the_receiver(self):
         t = Scripted(bytes(64))
         m = mouse.Mouse(t, relayed=True)
-        for call in (lambda: m.set_rate(1000), lambda: m.set_dpi(800), lambda: m.set_button(5, 15)):
-            with self.assertRaisesRegex(ValueError, 'receiver'):
+        for call in (lambda: m.set_dpi(800), lambda: m.set_button(5, 15), lambda: m.set_rate(8000),
+                     lambda: m.set_rate(123)):
+            with self.assertRaises(ValueError):
                 call()
         self.assertEqual(t.tx, [])
+
+    def test_wireless_rate_packets_are_the_measured_ones(self):
+        for index, hz in enumerate((250, 500, 1000, 2000, 4000)):
+            expected = bytes.fromhex(f'0001060d04050{index}00000000fa00f401e803d007a00f0000').ljust(65, b'\0')
+            self.assertEqual(mouse.rate_request(hz, relayed=True), expected)
+            self.assertEqual(mouse.shown_packet(expected), expected[:23].hex(' '))
+        for bad in (8000, 0, None, '1000', True):
+            with self.assertRaises(ValueError):
+                mouse.rate_request(bad, relayed=True)
+        self.assertEqual(mouse.rate_request(1000)[5:7], bytes([6, 2]))  # cable form unchanged
+
+    def test_relayed_rate_write_waits_for_the_mouse_ack(self):
+        s = sim.SimReceiver()
+        m = mouse.Mouse(s, relayed=True)
+        ack = m.set_rate(2000)
+        self.assertEqual(ack[:6], bytes.fromhex('01060d140503'))
+        self.assertEqual(s.tx, [mouse.rate_request(2000, relayed=True)])
+        self.assertEqual(m.settings()['hz'], 2000)
+
+    def test_relayed_rate_write_refuses_wrong_reports_and_sleep(self):
+        packet = mouse.rate_request(1000, relayed=True)
+        now = (bytes([0x21]) + packet[2:41] + b'\x14').ljust(64, b'\0')
+        ack = bytes.fromhex('01060d14050200000000fa00f401e803d007a00f').ljust(64, b'\0')
+        self.assertEqual(mouse.Mouse(Scripted(now, [ack]), relayed=True).set_rate(1000), ack)
+        cable_ack = b'\x21' + ack[1:]
+        read_reply = bytes.fromhex('01060d1105020000fa00f401e803d007a00f').ljust(64, b'\0')
+        for first, later in ((ack, [ack]), (now, [cable_ack]), (now, [read_reply]), (now, [now])):
+            t = Scripted(first, later)
+            with self.subTest(first=first[:4].hex(), later=later[0][:4].hex()), self.assertRaises(ValueError):
+                mouse.Mouse(t, relayed=True).set_rate(1000)
+            self.assertEqual(len(t.tx), 1)
+        t = Scripted(now)
+        with self.assertRaises(mouse.Asleep):
+            mouse.Mouse(t, relayed=True).set_rate(1000)
+        self.assertEqual(len(t.tx), 1)
 
     def test_settings_through_the_simulated_receiver(self):
         s = sim.SimReceiver()
@@ -113,7 +149,8 @@ class Protocol(unittest.TestCase):
     def test_simulator_models_only_what_was_measured(self):
         s = sim.SimReceiver()
         for packet in (mouse.rate_request(1000), mouse.dpi_request(800), mouse.button_request(5, 15),
-                       bytes.fromhex('0006020301').ljust(65, b'\0')):
+                       bytes.fromhex('0006020301').ljust(65, b'\0'),
+                       bytes.fromhex('0001060d04050500000000fa00f401e803d007a00f0000').ljust(65, b'\0')):
             with self.assertRaises(sim.NotModelled):
                 s.exchange(packet)
         with self.assertRaises(sim.NotModelled):
@@ -189,15 +226,74 @@ class Popup(unittest.TestCase):
             self.assertEqual(r.snapshot('mouse', {'5206': ['hidraw2', 'hidraw7']}),
                              {'keyboard': 'absent', 'mouse': 'receiver'})
 
-    def test_cable_wins_and_changes_stay_cable_only(self):
+    def test_cable_wins(self):
         both = {'5205': ['hidraw5'], '5206': ['hidraw2']}
         with patch.object(r, 'read_device', return_value={'cable': True}) as cable:
             self.assertEqual(r.snapshot('mouse', both)['data'], {'cable': True})
         cable.assert_called_once_with('mouse', '/dev/hidraw5')
+
+    def test_only_a_wireless_rate_change_opens_the_receiver(self):
         with patch.object(r.hid.os, 'open', side_effect=AssertionError):
-            for action in ('mouseplan', 'mouseapply'):
-                with self.assertRaisesRegex(ValueError, 'no single wired mouse'):
-                    r.change_mouse(action, ['hz:500:1000'], self.FOUND)
+            for tokens in (['dpi:1600:800'], ['front:15:17'], ['hz:500:1000', 'dpi:1600:800'],
+                           ['hz:500:8000'], ['hz:8000:500']):
+                for action in ('mouseplan', 'mouseapply'):
+                    with self.subTest(tokens=tokens, action=action), \
+                            self.assertRaisesRegex(ValueError, 'no single wired mouse'):
+                        r.change_mouse(action, tokens, self.FOUND)
+            with self.assertRaisesRegex(ValueError, 'no single wired mouse'):
+                r.change_mouse('mouseplan', ['hz:500:1000'], {'5206': ['hidraw2', 'hidraw7']})
+
+    def test_wireless_rate_plan_writes_nothing(self):
+        s = sim.SimReceiver()
+        with self.opened(s):
+            plan = r.change_mouse('mouseplan', ['hz:500:1000'], self.FOUND)
+        self.assertEqual(plan, {'plan': [{'field': 'hz', 'from': 500, 'to': 1000, 'packet':
+                                          '00 01 06 0d 04 05 02 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 00 00'}]})
+        self.assertEqual(s.tx, [LINK] + [mouse.request(q) for q in mouse.SETTINGS])
+
+    def test_wireless_rate_apply_backs_up_writes_once_and_reads_back(self):
+        import json
+        import tempfile
+        s = sim.SimReceiver()
+        with tempfile.TemporaryDirectory() as root, patch.object(r, 'BACKUPS', r.Path(root)), self.opened(s):
+            result = r.change_mouse('mouseapply', ['hz:500:1000'], self.FOUND)
+            saved = json.loads((r.Path(result['backup']) / 'before.json').read_text())
+        self.assertEqual(saved, WIRELESS)
+        self.assertEqual(result['data'], {**WIRELESS, 'hz': 1000})
+        self.assertEqual((result['applied'], result['written']), (True, 1))
+        reads = [mouse.request(q) for q in mouse.SETTINGS]
+        self.assertEqual(s.tx, [LINK] + reads + [mouse.rate_request(1000, relayed=True)] + reads)
+
+    def test_wireless_refusals_happen_before_any_write(self):
+        stale = sim.SimReceiver()
+        with self.opened(stale), self.assertRaisesRegex(ValueError, 'changed since read'):
+            r.change_mouse('mouseapply', ['hz:1000:2000'], self.FOUND)
+        asleep = sim.SimReceiver(awake=False)
+        with self.opened(asleep), self.assertRaisesRegex(ValueError, 'mouse asleep'):
+            r.change_mouse('mouseapply', ['hz:500:1000'], self.FOUND)
+        off = Scripted(bytes.fromhex('26030a1100').ljust(64, b'\0'))
+        with self.opened(off), self.assertRaisesRegex(ValueError, 'mouse not linked'):
+            r.change_mouse('mouseapply', ['hz:500:1000'], self.FOUND)
+        self.assertEqual(off.tx, [LINK])
+        for device in (stale, asleep):
+            self.assertFalse(any(p[4] == 4 for p in device.tx))
+        for reason in ('mouse asleep', 'mouse not linked'):
+            self.assertIn(reason, r.REASONS)
+
+    def test_sleep_after_the_write_is_uncertain_not_refused(self):
+        import tempfile
+
+        class Dozes(sim.SimReceiver):
+            def exchange(self, packet):
+                reply = super().exchange(packet)
+                if packet[4] == 4:
+                    self.awake = False  # ACK arrives, later reads go unanswered
+                return reply
+        s = Dozes()
+        with tempfile.TemporaryDirectory() as root, patch.object(r, 'BACKUPS', r.Path(root)), self.opened(s):
+            result = r.change_mouse('mouseapply', ['hz:500:1000'], self.FOUND)
+        self.assertEqual((result['applied'], result.get('uncertain'), result['written']), (False, True, 1))
+        self.assertNotIn('data', result)
 
 
 if __name__ == '__main__':

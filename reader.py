@@ -227,12 +227,17 @@ def snapshot(action, found=None):
     return result
 
 
-def open_mouse(found=None):
+def open_mouse(found=None, radio_ok=False):
+    """(node, transport, relayed). The receiver is opened only for a wireless rate change."""
     found = discover() if found is None else found
-    if hid.classify(found)['mouse'] != 'wired':
-        raise ValueError('no single wired mouse')
-    node = '/dev/' + found[DEVICES['mouse'][0]][0]
-    return node, hid.Hidraw(node, hid.MOUSE)
+    state = hid.classify(found)['mouse']
+    if state == 'wired':
+        node = '/dev/' + found[DEVICES['mouse'][0]][0]
+        return node, hid.Hidraw(node, hid.MOUSE), False
+    if radio_ok and state == 'receiver' and len(found[DEVICES['mouse'][1]]) == 1:
+        node = '/dev/' + found[DEVICES['mouse'][1]][0]
+        return node, hid.Hidraw(node, hid.MOUSE_RECEIVER), True
+    raise ValueError('no single wired mouse')
 
 
 def parse_mouse_tokens(tokens):
@@ -254,9 +259,11 @@ def parse_mouse_tokens(tokens):
     return changes
 
 
-def _mouse_packet(kind, new):
+def _mouse_packet(kind, new, relayed=False):
     if kind == 'hz':
-        return mouse.rate_request(new)
+        return mouse.rate_request(new, relayed)
+    if relayed:
+        raise ValueError('bad change')
     if kind == 'dpi':
         return mouse.dpi_request(new)
     return mouse.button_request(5 if kind == 'front' else 6, new)
@@ -270,27 +277,29 @@ def _shown(live, kind):
     return live[kind]
 
 
-def checked_mouse(transport, changes):
-    live = mouse.Mouse(transport).settings()
+def checked_mouse(transport, changes, relayed=False):
+    live = mouse.Mouse(transport, relayed).settings()
     for kind, old, _ in changes:
         if _shown(live, kind) != old:
             raise ValueError('changed since read')
     return live
 
 
-def plan_mouse(transport, tokens):
+def plan_mouse(transport, tokens, relayed=False):
     changes = parse_mouse_tokens(tokens)
-    checked_mouse(transport, changes)
-    return {'plan': [{'field': kind, 'from': old, 'to': new,
-                      'packet': mouse.shown_packet(_mouse_packet(kind, new))}
-                     for kind, old, new in changes]}
+    packets = [_mouse_packet(kind, new, relayed) for kind, _, new in changes]
+    checked_mouse(transport, changes, relayed)
+    return {'plan': [{'field': kind, 'from': old, 'to': new, 'packet': mouse.shown_packet(packet)}
+                     for (kind, old, new), packet in zip(changes, packets)]}
 
 
-def apply_mouse(transport, tokens, root=None):
+def apply_mouse(transport, tokens, root=None, relayed=False):
     changes = parse_mouse_tokens(tokens)
+    if relayed:
+        radio_rate_only(changes)
     root = Path(root) if root else (BACKUPS or backup_root())
-    device = mouse.Mouse(transport)
-    live = checked_mouse(transport, changes)
+    device = mouse.Mouse(transport, relayed)
+    live = checked_mouse(transport, changes, relayed)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix='popup-mouse-', dir=root))
     (folder / 'before.json').write_text(json.dumps(live))
@@ -318,17 +327,37 @@ def apply_mouse(transport, tokens, root=None):
     return {'applied': applied, 'written': written, 'backup': str(folder), 'data': after}
 
 
+def radio_rate_only(changes):
+    """Through the receiver only the wireless rate was measured (docs/protocol-notes.md)."""
+    if any(kind != 'hz' or old not in mouse.RADIO_RATES or new not in mouse.RADIO_RATES
+           for kind, old, new in changes):
+        raise ValueError('no single wired mouse')
+
+
 def change_mouse(action, tokens, found=None):
-    """mouseplan / mouseapply. Tokens are validated before the device opens."""
-    parse_mouse_tokens(tokens)
+    """mouseplan / mouseapply. Tokens are validated before the device opens.
+
+    By cable: rate, DPI stage, side buttons. Through the receiver: the wireless rate only."""
+    changes = parse_mouse_tokens(tokens)
     if action not in ('mouseplan', 'mouseapply'):
         raise ValueError('bad change')
-    node, device = open_mouse(found)
+    try:
+        radio_rate_only(changes)
+        radio_ok = True
+    except ValueError:
+        radio_ok = False
+    node, device, relayed = open_mouse(found, radio_ok)
     with device as transport:
         logged = Logged(transport, node)
-        if action == 'mouseplan':
-            return plan_mouse(logged, tokens)
-        return apply_mouse(logged, tokens)
+        if relayed and not mouse.Mouse(logged, relayed=True).linked():
+            raise ValueError('mouse not linked')
+        try:
+            if action == 'mouseplan':
+                return plan_mouse(logged, tokens, relayed)
+            return apply_mouse(logged, tokens, relayed=relayed)
+        except mouse.Asleep:
+            # Only the read before the first write can get here; later failures are 'uncertain'.
+            raise ValueError('mouse asleep') from None
 
 
 def open_keyboard(found=None):
@@ -365,7 +394,7 @@ def change_keyboard(action, tokens, found=None):
 
 REASONS = ('one to four changes', 'bad change', 'no-op change', 'slot repeated', 'unnamed profile',
            'macros present', 'changed since read', 'no single wired keyboard', 'no single wired mouse',
-           'no backup', 'nothing to undo', 'changed outside popup', 'unmap not measured', 'plan changed')
+           'mouse not linked', 'mouse asleep', 'no backup', 'nothing to undo', 'changed outside popup', 'unmap not measured', 'plan changed')
 
 
 def main(argv):
