@@ -333,7 +333,6 @@ Column {
     Rule {}
     RowLayout {
       width: parent.width
-      visible: deck.keys
       Caption { Layout.fillWidth: true; text: tr.t("current"); opacity: 0.7 }
       Caption { Layout.preferredWidth: C.Style.space(72); text: tr.t("original"); horizontalAlignment: Text.AlignHCenter }
       Caption { Layout.preferredWidth: C.Style.space(80); text: tr.t("draft"); horizontalAlignment: Text.AlignHCenter; color: C.Color.accent }
@@ -345,7 +344,6 @@ Column {
         required property int index
         required property string modelData
         width: parent.width
-        visible: deck.keys
         Ui.Button {
           Layout.fillWidth: true
           leftAlign: true
@@ -371,13 +369,11 @@ Column {
     Rule {}
     RowLayout {
       width: parent.width
-      visible: deck.keys
       Caption { Layout.fillWidth: true; text: tr.t("choose").arg(tr.t(deck.labels[deck.chosen] || "builtA")); font.bold: true }
-      Ui.Button { text: tr.t("reset"); enabled: deck.dirty && !deck.busy; opacity: enabled ? 1 : 0.45; onClicked: deck.clearDraft() }
+      Ui.Button { text: tr.t("reset"); enabled: (deck.dirty || deck.mouseDirty) && !deck.busy; opacity: enabled ? 1 : 0.45; onClicked: deck.clearDraft() }
     }
     GridLayout {
       width: parent.width
-      visible: deck.keys
       columns: 6
       Repeater {
         model: 12
@@ -393,7 +389,7 @@ Column {
         }
       }
     }
-    Caption { width: parent.width; color: C.Color.accent; visible: deck.keys && deck.conflict; text: tr.t("conflict") }
+    Caption { width: parent.width; color: C.Color.accent; visible: deck.conflict; text: tr.t("conflict") }
     Column {
       width: parent.width
       visible: !deck.keys
@@ -434,13 +430,8 @@ Column {
           }
         }
       }
-      Caption {
-        width: parent.width
-        wrapMode: Text.Wrap
-        text: deck.details ? tr.t("side").arg(deck.target(deck.details.slots[0])).arg(deck.target(deck.details.slots[1])) : ""
-      }
     }
-    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.keys ? (deck.dirty ? "notice" : "pick") : "mousenotice") }
+    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.keys ? (deck.dirty ? "notice" : "pick") : (deck.dirty ? "sidepreview" : "mousenotice")) }
     Ui.Button {
       visible: deck.canApply && !deck.plan
       bordered: true
