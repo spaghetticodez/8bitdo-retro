@@ -81,7 +81,19 @@ The rate reply through the receiver lists **five** rates (250, 500, 1000, 2000, 
 
 Each request also got the immediate `21` report after about 1 ms; for the write it echoes the request (`21 06 0d 04 05 02 …`, byte 40 = `14`). The acknowledgement is the cable one with first byte `01` and echoes the parameters. Delivered rate after the change, timed the same day: with the operator moving the mouse for 10 s, reports on the receiver's interface 0 were counted (timestamps only, no report content kept): 10003 reports, all 100 windows of 100 ms active, median 1000/s, maximum 1010/s, median gap 1000 µs (10th–90th percentile 997–1004 µs). It was 500/s (2000 µs) before the write, so the wireless rate setting governs the delivered rate. Relayed replies took up to 200 ms here, so the missing reply in the first version attempt (200 ms listen) may have been latency rather than sleep. Only index 2 of the wireless table has been written; the cable rate was not re-read.
 
-Not established: other write classes (DPI stage, buttons) through the receiver; the other wireless rate indices; the not-linked and mouse-asleep replies; the meaning of byte 40 = `14` in the immediate report; anything about interface 3 (page `0xFF0B`).
+**Measured 2026-12-24, all five wireless rate indices.** Operator-approved run (`python3 -B r8_receiver_rate_sweep.py /dev/hidraw2 /dev/hidraw0`), starting from 1000 Hz: one write per step, relayed acknowledgement, rate read-back, no retry, order 250, 500, 2000, 4000, back to 1000 Hz. The packet is `00 01 06 0d 04 05 II 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 00 00` with `II` the index.
+
+| Index | Rate | ACK (`01 06 0d 14 05 II …`) | Read-back (`01 06 0d 11 05 II …`) | Reports counted in the 2 s after the read-back |
+|---|---|---|---|---|
+| `00` | 250 Hz | 49.8 ms | `05 00` | median 250/s, median gap 3993 µs |
+| `01` | 500 Hz | 48.1 ms | `05 01` | median 500/s, median gap 2000 µs |
+| `03` | 2000 Hz | 48.9 ms | `05 03` | median gap 499 µs; 4409 reports in 2 s, windows 2430–2870/s |
+| `04` | 4000 Hz | 48.1 ms | `05 04` | median 4000/s, median gap 250 µs |
+| `02` | 1000 Hz | 47.8 ms | `05 02` | median 1000/s; first windows still at the previous rate |
+
+All five were acknowledged and read back; the mouse was left at 1000 Hz. The report counts are indicative only: the count started right after a change, some windows still carry the previous rate, and the 2000 Hz step counted about 10 % more reports than 2000/s although the typical gap was 499 µs. A clean 10 s count exists for 1000 Hz only (above).
+
+Not established: other write classes (DPI stage, buttons) through the receiver; a clean delivered-rate count for 250, 2000 and 4000 Hz; the not-linked and mouse-asleep replies; the meaning of byte 40 = `14` in the immediate report; anything about interface 3 (page `0xFF0B`).
 
 ## Wired keyboard measurements, 2026-12-19
 
