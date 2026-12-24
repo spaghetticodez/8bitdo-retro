@@ -232,6 +232,29 @@ ShellRoot {
         view.active = true
       } else if (root.phase === 44) {
         if (d.failed || d.showHelp || d.accessDenied || d.details || d.connection !== "wired") return root.fail("reopen")
+        // 2.4 GHz mouse: read through the receiver, never written.
+        const radio = extra => JSON.stringify(Object.assign({keyboard: "wired", mouse: "receiver"}, extra))
+        const shown = {version: "10.14", dpi: 1600, hz: 500, lift: 1, slots: [15, 16]}
+        d.receive(radio({}))
+        d.selectDevice("mouse")
+        if (!d.radio || !d.readable || d.details || d.failed) return root.fail("radio scan")
+        d.receive(radio({link: "linked", data: shown}))
+        if (d.failed || !d.details || d.details.hz !== 500 || d.link !== "linked") return root.fail("radio read")
+        d.preview(17)
+        d.draftHz = 1000
+        d.requestPlan()
+        if (d.dirty || d.canApply || d.busy || d.plan || d.planTokens.length) return root.fail("radio write")
+        d.receive(radio({link: "asleep"}))
+        if (d.failed || d.details || d.link !== "asleep" || !d.readable) return root.fail("radio asleep")
+        d.receive(radio({link: "off"}))
+        if (d.failed || d.details || d.link !== "off") return root.fail("radio off")
+        const bad = [radio({link: "asleep", data: shown}), radio({link: "linked"}), radio({data: shown}),
+                     radio({link: "bogus"}), JSON.stringify({keyboard: "wired", mouse: "wired", link: "linked", data: shown})]
+        for (const raw of bad) {
+          d.receive(radio({}))
+          d.receive(raw)
+          if (!d.failed || d.details || d.link !== "") return root.fail("radio refusal " + raw)
+        }
         console.log("RETRO_PASS")
         Qt.quit()
       }

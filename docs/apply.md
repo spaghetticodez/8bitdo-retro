@@ -42,7 +42,7 @@ QML → helper is argv only. QML never sends packets, key codes or paths. Tokens
 | Crafted or corrupted argv makes the helper send something else | Strict token grammar; packet built only by `set_request`; library cannot build name, macro, flag, volume, switch-report or `0xB2` packets |
 | Factory reset (empty profile name) | No name write exists in the library. Apply refuses when the profile is unnamed (mapping without a named profile is not measured here, and naming would need the name write) |
 | Stale view: device changed since Read USB (other tool, replug, other keyboard) | Helper re-reads; every slot's current target must equal the token's `FROM`, else refused before any write. Node, interface and descriptor guard re-checked before every packet |
-| Wrong device (receiver, second keyboard, mouse) | Same discovery and guards as reads: single wired `5200` interface 02 with the measured descriptor; receivers and duplicates are never opened |
+| Wrong device (receiver, second keyboard, mouse) | Same discovery and guards as reads: single wired `5200` interface 02 with the measured descriptor; the keyboard receiver and duplicates are never opened, and the mouse receiver is opened for reads only |
 | Accidental click | Two steps (Apply…, then Write to keyboard); the confirm only exists for the plan the helper returned; any draft change drops it |
 | Change that cannot be undone | Backup saved (mode 0700) before the first write; refused if macros or non-keyboard mappings are present (the restore tool could not restore them) or if the backup cannot be written |
 | Partial failure (write 2 of 3 not acknowledged) | Stops at the first non-ACK; the helper reports `uncertain`, the acknowledged count and the backup path, and does not read back. The popup shows an unverified result with no device values and keeps the backup path visible; the operator re-reads with Read USB |
@@ -71,9 +71,15 @@ Same plan → confirm → write → read-back flow, through `reader.py mouseplan
 
 The backup path is accepted when it is an absolute path of at most 4096 characters without control characters (spaces and non-ASCII characters are fine) and is rendered as plain text.
 
+## Mouse through the 2.4 GHz receiver (read-only)
+
+Measured 2026-12-24 (`docs/protocol-notes.md`). With the mouse on its receiver `5206` and no cable, Read asks the receiver whether a mouse is linked and, only if so, sends the same six read requests as by cable to the receiver's interface 2 (same product, interface and descriptor guard as the cable path, with product `5206`). The helper answers with `link`: `linked` plus the values, `off` (no mouse linked; no mouse request is sent), or `asleep` (the receiver took the request but the mouse did not answer; nothing is retried).
+
+No write through the receiver has been measured, so none exists: the library refuses to build one for a relayed mouse, `mouseplan` / `mouseapply` still require a single wired mouse, and the popup shows the wireless values without the choosers or Apply. The rate shown is the wireless one, which is a separate setting from the cable rate. With cable and receiver both attached, the cable is used. Two receivers are not read.
+
 ## Not covered
 
-Mouse undo or restore, other mouse settings, macros, unmapping (back to the original key) as an Apply target, other jacks, receiver, Bluetooth.
+Mouse undo or restore, other mouse settings, macros, unmapping (back to the original key) as an Apply target, other jacks, writes through the mouse receiver, the keyboard receiver, Bluetooth.
 
 ## Undo verification (no hardware), 0.3.0
 

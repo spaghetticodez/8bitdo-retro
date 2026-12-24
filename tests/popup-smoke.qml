@@ -59,8 +59,8 @@ ShellRoot {
         d.clearDraft()
         if (d.dirty || d.draft[2] !== 17) throw Error("discard")
         d.selectDevice("mouse")
-        d.run("mouse")
-        if (d.busy || d.details || d.connection !== "receiver") throw Error("receiver")
+        // The mouse receiver is readable since 2026-12-24; this smoke does not read it.
+        if (d.busy || d.details || d.connection !== "receiver" || !d.radio || !d.readable) throw Error("receiver")
         root.phase = 8
       } else if (root.phase === 8) {
         root.phase++

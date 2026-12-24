@@ -27,6 +27,10 @@ Column {
   readonly property var labels: keys ? ["builtA", "builtB", "superA", "superB"] : ["front", "rear"]
   readonly property var slotIds: ["A", "B", "K1", "K2"]
   readonly property string connection: links[device] || "absent"
+  // 2.4 GHz: the mouse can be read through its receiver, never written (docs/apply.md).
+  property string link: ""
+  readonly property bool radio: device === "mouse" && connection === "receiver"
+  readonly property bool readable: connection === "wired" || radio
   readonly property bool dirty: details !== null && draft.join() !== details.slots.join()
   readonly property bool conflict: draft.some((v, i) => v > 0 && draft.indexOf(v) !== i)
   readonly property var changes: !dirty ? [] : draft.map((v, i) => i).filter(i => draft[i] !== details.slots[i])
@@ -65,12 +69,13 @@ Column {
     failed = false
     accessDenied = false
     showHelp = false
+    link = ""
     note = ""
     planTokens = []
     clearDraft()
   }
   function preview(n) {
-    if (!details || busy || !Number.isInteger(n) || n < 13 || n > 24) return
+    if (!details || busy || radio || !Number.isInteger(n) || n < 13 || n > 24) return
     const next = draft.slice()
     next[chosen] = n
     draft = next
@@ -85,7 +90,7 @@ Column {
     worker.running = true
   }
   function run(action) {
-    if (busy || (action !== "scan" && (action !== device || connection !== "wired"))) return
+    if (busy || (action !== "scan" && (action !== device || !readable))) return
     resetRead()
     mode = "read"
     helper([action])
@@ -153,18 +158,23 @@ Column {
       const states = ["wired", "receiver", "absent", "ambiguous"]
       if (!states.includes(value.keyboard) || !states.includes(value.mouse)) throw Error()
       const d = value.data
+      const linkStates = ["linked", "off", "asleep"]
+      if (value.link !== undefined && (value.mouse !== "receiver" || !linkStates.includes(value.link))) throw Error()
+      if ((value.link === "linked") !== (d !== undefined && value.mouse === "receiver" && device === "mouse")) throw Error()
       if (d !== undefined) {
-        if (value[device] !== "wired" || !Array.isArray(d.slots) || d.slots.length !== labels.length
+        if ((value[device] !== "wired" && value.link !== "linked") || !Array.isArray(d.slots) || d.slots.length !== labels.length
             || !d.slots.every(n => Number.isInteger(n) && (n === -1 || n === 0 || (n >= 13 && n <= 24)))) throw Error()
         if (keys ? !validKeyboard(d)
                  : ![d.dpi,d.hz,d.lift].every(n => Number.isInteger(n) && n > 0 && n <= 26000)
                    || typeof d.version !== "string" || !/^\d{1,3}\.\d{2,3}$/.test(d.version)) throw Error()
       }
       links = {keyboard: value.keyboard, mouse: value.mouse}
+      link = value.link || ""
       details = d || null
       failed = false
     } catch (e) {
       details = null
+      link = ""
       links = ({})
       failed = true
     }
@@ -224,7 +234,7 @@ Column {
   }
   function finish(code, raw) {
     // Only the helper's exact pre-exchange refusal can replace a change result.
-    if (code === 1 && connection === "wired" && raw.length <= 1024) {
+    if (code === 1 && readable && raw.length <= 1024) {
       let value = null
       try { value = JSON.parse(raw) } catch (e) {}
       if (value && value.error === true && value.reason === "device access denied" && Object.keys(value).length === 2) {
@@ -304,14 +314,16 @@ Column {
       elide: Text.ElideNone
       text: deck.busy ? tr.t(deck.mode === "apply" || deck.mode === "mouseapply" || deck.mode === "undo" ? "writing" : "busy") : deck.failed ? tr.t("failed")
         : deck.accessDenied ? tr.t("denied").arg(tr.t(deck.device))
-        : deck.connection !== "wired" ? tr.t(deck.connection === "receiver" ? "adapter" : deck.connection === "ambiguous" ? "multiple" : "connect")
-        : !deck.details ? tr.t("ready") : deck.keys ? tr.t("profile").arg(deck.details.profile || tr.t("unnamed"))
+        : !deck.readable ? tr.t(deck.connection === "receiver" ? "adapter" : deck.connection === "ambiguous" ? "multiple" : "connect")
+        : deck.link === "off" ? tr.t("radioOff") : deck.link === "asleep" ? tr.t("radioAsleep")
+        : !deck.details ? tr.t(deck.radio ? "radioReady" : "ready") : deck.keys ? tr.t("profile").arg(deck.details.profile || tr.t("unnamed"))
         : tr.t("stats").arg(C.I18n.formatNumber(deck.details.dpi)).arg(C.I18n.formatNumber(deck.details.hz)).arg(C.I18n.formatNumber(deck.details.lift)).arg(deck.details.version)
+          + (deck.radio ? "\n" + tr.t("radioOnly") : "")
     }
     Ui.Button {
-      visible: deck.connection === "wired" && !deck.failed
+      visible: deck.readable && !deck.failed
       enabled: !deck.busy
-      text: tr.t("read")
+      text: tr.t(deck.radio ? "readRadio" : "read")
       bordered: true
       onClicked: deck.run(deck.device)
     }
@@ -363,7 +375,7 @@ Column {
     RowLayout {
       width: parent.width
       Caption { Layout.fillWidth: true; text: tr.t("current"); opacity: 0.7 }
-      Caption { Layout.preferredWidth: C.Style.space(72); text: tr.t("original"); horizontalAlignment: Text.AlignHCenter }
+      Caption { Layout.preferredWidth: C.Style.space(72); text: tr.t(deck.radio ? "originalRadio" : "original"); horizontalAlignment: Text.AlignHCenter }
       Caption { Layout.preferredWidth: C.Style.space(80); text: tr.t("draft"); horizontalAlignment: Text.AlignHCenter; color: C.Color.accent }
     }
     Repeater {
@@ -395,14 +407,16 @@ Column {
         }
       }
     }
-    Rule {}
+    Rule { visible: !deck.radio }
     RowLayout {
       width: parent.width
+      visible: !deck.radio
       Caption { Layout.fillWidth: true; text: tr.t("choose").arg(tr.t(deck.labels[deck.chosen] || "builtA")); font.bold: true }
       Ui.Button { text: tr.t("reset"); enabled: (deck.dirty || deck.mouseDirty) && !deck.busy; opacity: enabled ? 1 : 0.45; onClicked: deck.clearDraft() }
     }
     GridLayout {
       width: parent.width
+      visible: !deck.radio
       columns: 6
       Repeater {
         model: 12
@@ -421,7 +435,7 @@ Column {
     Caption { width: parent.width; color: C.Color.accent; visible: deck.conflict; text: tr.t("conflict") }
     Column {
       width: parent.width
-      visible: !deck.keys
+      visible: !deck.keys && !deck.radio
       spacing: C.Style.space(6)
       Caption { text: tr.t("dpiLabel"); font.bold: true }
       GridLayout {
@@ -460,7 +474,7 @@ Column {
         }
       }
     }
-    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.blocked !== "" ? deck.blocked : deck.keys ? (deck.dirty ? "notice" : "pick") : ((deck.dirty || deck.mouseDirty) ? "mousenotice" : "pick")) }
+    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan && !deck.radio; text: tr.t(deck.blocked !== "" ? deck.blocked : deck.keys ? (deck.dirty ? "notice" : "pick") : ((deck.dirty || deck.mouseDirty) ? "mousenotice" : "pick")) }
     Ui.Button {
       visible: deck.canApply && !deck.plan
       bordered: true
