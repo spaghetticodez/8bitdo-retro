@@ -60,7 +60,18 @@ Nothing else arrived in the 200 ms the helper kept listening. The reply echoes c
 
 So a mouse-addressed request gets two reports: an immediate `21 … 01` from the receiver (same bytes as in the first attempt), then the mouse's answer with first byte `01`. From the second byte on, that answer equals the wired version reply of 2026-12-19 byte for byte (firmware 10.14). In the first attempt only the immediate report came; the mouse had not been moved for a while, so a sleeping mouse is the likely reason, not measured. A reader must skip the `21` report and wait for the `01` one, and must expect none when the mouse is asleep.
 
-Not established: the fourth reply byte for mouse-addressed requests through the receiver (the app accepts `11` or `01` for the version and any value with bit 0 set for settings); whether writes (mode `04`) are relayed; whether the 2.4 GHz link has its own rate setting; anything about interface 3 (page `0xFF0B`).
+**Measured 2026-12-24, the 15 settings reads through the receiver.** Operator-approved batch, mouse awake (`python3 -B r8_receiver_batch.py /dev/hidraw2`): the requests `retro.mouse.request()` builds for the cable, unchanged, one write each, no retry. All 15 were answered. Each got the immediate `21 06 cmd 01 <params echoed> … 14@40` report after about 1.2 ms and the relayed `01 06 cmd 11 …` report after 9.7 ms (first request) or about 29.7 ms (the rest).
+
+| Read | Relayed reply (zero padding stripped) | Against the cable |
+|---|---|---|
+| edition, left, lift, speed, direction, dpi-x, dpi-y, name-1, buttons-1/3/5/7 | as by cable with first byte `01` | identical to the 2026-12-19 replies |
+| name-2 | `01 06 1c 11 00 00 20` | no stored cable reply to compare |
+| stage | `01 06 12 11 06 02 40 06 20 03 b0 04 40 06 60 09 80 0c 00 19` | stage index 2 = 1600 DPI, the value set by cable on 2026-12-24; same six-stage table |
+| rate | `01 06 0d 11 05 01 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f` | **differs**: by cable `06 02 00 00` + 250, 500, 1000, 2000, 4000, 8000 |
+
+The rate reply through the receiver lists **five** rates (250, 500, 1000, 2000, 4000 Hz; no 8000) and selects index 1 = **500 Hz**, while the cable read lists six and selected 1000 Hz. That matches the 500 reports/s measured over 2.4 GHz. The wireless link therefore has its own rate setting, separate from the cable one. Whether it can be written through the receiver (mode `04`) is not measured; whether the cable setting is still 1000 Hz was not re-read in this session.
+
+Not established: whether writes (mode `04`) are relayed; the not-linked and mouse-asleep replies beyond the single observation above; the meaning of byte 40 = `14` in the immediate report; anything about interface 3 (page `0xFF0B`).
 
 ## Wired keyboard measurements, 2026-12-19
 
