@@ -29,14 +29,22 @@ Column {
   readonly property bool dirty: details !== null && draft.join() !== details.slots.join()
   readonly property bool conflict: draft.some((v, i) => v > 0 && draft.indexOf(v) !== i)
   readonly property var changes: !dirty ? [] : draft.map((v, i) => i).filter(i => draft[i] !== details.slots[i])
-  readonly property bool canApply: keys && connection === "wired" && dirty && !conflict && !busy
-    && details.profile !== "" && changes.every(i => details.slots[i] >= 0)
+  readonly property bool canApply: connection === "wired" && !busy && details !== null && (
+    keys ? dirty && !conflict && details.profile !== "" && changes.every(i => details.slots[i] >= 0)
+         : mouseDirty && dpiChoices.indexOf(draftDpi) >= 0 && rateChoices.indexOf(draftHz) >= 0)
+  readonly property var dpiChoices: [800, 1200, 1600, 2400, 3200, 6400]
+  readonly property var rateChoices: [250, 500, 1000, 2000, 4000, 8000]
+  property int draftDpi: 0
+  property int draftHz: 0
+  readonly property bool mouseDirty: !keys && details !== null && (draftDpi !== details.dpi || draftHz !== details.hz)
   C.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
 
   function clearDraft() {
     chosen = 0
     plan = null
     draft = details ? details.slots.slice() : []
+    draftDpi = details && Number.isInteger(details.dpi) ? details.dpi : 0
+    draftHz = details && Number.isInteger(details.hz) ? details.hz : 0
   }
   function selectDevice(kind) {
     if (busy || kind === device) return
@@ -75,16 +83,19 @@ Column {
   }
   function requestPlan() {
     if (!canApply) return
-    const tokens = changes.map(i => slotIds[i] + ":" + details.slots[i] + ":" + draft[i])
+    const tokens = keys
+      ? changes.map(i => slotIds[i] + ":" + details.slots[i] + ":" + draft[i])
+      : [].concat(draftHz !== details.hz ? ["hz:" + details.hz + ":" + draftHz] : [])
+           .concat(draftDpi !== details.dpi ? ["dpi:" + details.dpi + ":" + draftDpi] : [])
     plan = null
     note = ""
     planTokens = tokens
     mode = "plan"
-    helper(["plan"].concat(tokens))
+    helper([(keys ? "plan" : "mouseplan")].concat(tokens))
   }
   function confirmApply() {
     if (busy || !plan || !planTokens.length) return
-    const action = mode === "undoplan" ? "undo" : "apply"
+    const action = mode === "undoplan" ? "undo" : (keys ? "apply" : "mouseapply")
     plan = null
     mode = action
     helper([action].concat(planTokens))
@@ -104,6 +115,20 @@ Column {
   function validKeyboard(d) {
     return d && typeof d.profile === "string" && d.profile.length <= 28 && !/[<>]/.test(d.profile)
       && Array.isArray(d.slots) && d.slots.length === 4
+      && d.slots.every(n => Number.isInteger(n) && (n === -1 || n === 0 || (n >= 13 && n <= 24)))
+  }
+  function mousePacket(field, value) {
+    const rates = {250: "0", 500: "1", 1000: "2", 2000: "3", 4000: "4", 8000: "5"}
+    const stages = {800: "00 20 03", 1200: "01 b0 04", 1600: "02 40 06", 2400: "03 60 09", 3200: "04 80 0c", 6400: "05 00 19"}
+    if (field === "hz" && rates[value])
+      return "00 01 06 0d 04 06 0" + rates[value] + " 00 00 00 00 fa 00 f4 01 e8 03 d0 07 a0 0f 40 1f"
+    return field === "dpi" && stages[value] ? "00 01 06 12 04 06 " + stages[value] : ""
+  }
+  function validShown(d) {
+    if (keys) return validKeyboard(d)
+    return d && dpiChoices.indexOf(d.dpi) >= 0 && rateChoices.indexOf(d.hz) >= 0
+      && (d.lift === 1 || d.lift === 2) && typeof d.version === "string" && /^\d{1,3}\.\d{2,3}$/.test(d.version)
+      && Array.isArray(d.slots) && d.slots.length === 2
       && d.slots.every(n => Number.isInteger(n) && (n === -1 || n === 0 || (n >= 13 && n <= 24)))
   }
   function receive(raw) {
@@ -148,8 +173,15 @@ Column {
       return
     }
     if (mode === "plan") {
+      const mouse = planTokens.length && /^(hz|dpi):/.test(String(planTokens[0]))
       const ok = code === 0 && value && Array.isArray(value.plan) && value.plan.length === planTokens.length
-        && value.plan.every((p, i) => p && planTokens[i] === p.slot + ":" + p.from + ":" + p.to && packet.test(p.packet))
+        && value.plan.every((p, i) => {
+          if (!p) return false
+          if (!mouse) return planTokens[i] === p.slot + ":" + p.from + ":" + p.to && packet.test(p.packet)
+          const parts = String(planTokens[i]).split(":")
+          return parts.length === 3 && p.field === parts[0] && String(p.from) === parts[1]
+            && String(p.to) === parts[2] && p.packet === mousePacket(p.field, Number(p.to))
+        })
       plan = ok ? value.plan : null
       if (!ok) { planTokens = []; note = tr.t("refused").arg(reason) }
       return
@@ -158,7 +190,7 @@ Column {
     const done = mode === "undo" ? value && value.restored === true : value && value.applied === true
     const backup = value && typeof value.backup === "string" && /^\/[\w\/.\-]{1,200}$/.test(value.backup) ? value.backup : ""
     planTokens = []
-    if (value && value.data !== undefined && validKeyboard(value.data)) {
+    if (value && value.data !== undefined && validShown(value.data)) {
       details = value.data
       clearDraft()
     } else {
@@ -249,7 +281,7 @@ Column {
       Layout.fillWidth: true
       wrapMode: Text.Wrap
       elide: Text.ElideNone
-      text: deck.busy ? tr.t(deck.mode === "apply" ? "writing" : "busy") : deck.failed ? tr.t("failed")
+      text: deck.busy ? tr.t(deck.mode === "apply" || deck.mode === "mouseapply" ? "writing" : "busy") : deck.failed ? tr.t("failed")
         : deck.accessDenied ? tr.t("denied").arg(tr.t(deck.device))
         : deck.connection !== "wired" ? tr.t(deck.connection === "receiver" ? "adapter" : deck.connection === "ambiguous" ? "multiple" : "connect")
         : !deck.details ? tr.t("ready") : deck.keys ? tr.t("profile").arg(deck.details.profile || tr.t("unnamed"))
@@ -301,6 +333,7 @@ Column {
     Rule {}
     RowLayout {
       width: parent.width
+      visible: deck.keys
       Caption { Layout.fillWidth: true; text: tr.t("current"); opacity: 0.7 }
       Caption { Layout.preferredWidth: C.Style.space(72); text: tr.t("original"); horizontalAlignment: Text.AlignHCenter }
       Caption { Layout.preferredWidth: C.Style.space(80); text: tr.t("draft"); horizontalAlignment: Text.AlignHCenter; color: C.Color.accent }
@@ -312,6 +345,7 @@ Column {
         required property int index
         required property string modelData
         width: parent.width
+        visible: deck.keys
         Ui.Button {
           Layout.fillWidth: true
           leftAlign: true
@@ -337,11 +371,13 @@ Column {
     Rule {}
     RowLayout {
       width: parent.width
+      visible: deck.keys
       Caption { Layout.fillWidth: true; text: tr.t("choose").arg(tr.t(deck.labels[deck.chosen] || "builtA")); font.bold: true }
       Ui.Button { text: tr.t("reset"); enabled: deck.dirty && !deck.busy; opacity: enabled ? 1 : 0.45; onClicked: deck.clearDraft() }
     }
     GridLayout {
       width: parent.width
+      visible: deck.keys
       columns: 6
       Repeater {
         model: 12
@@ -357,8 +393,54 @@ Column {
         }
       }
     }
-    Caption { width: parent.width; color: C.Color.accent; visible: deck.conflict; text: tr.t("conflict") }
-    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.dirty ? (deck.keys ? "notice" : "mousenotice") : "pick") }
+    Caption { width: parent.width; color: C.Color.accent; visible: deck.keys && deck.conflict; text: tr.t("conflict") }
+    Column {
+      width: parent.width
+      visible: !deck.keys
+      spacing: C.Style.space(6)
+      Caption { text: tr.t("dpiLabel"); font.bold: true }
+      GridLayout {
+        width: parent.width
+        columns: 6
+        Repeater {
+          model: deck.dpiChoices
+          delegate: Ui.Button {
+            required property int modelData
+            Layout.fillWidth: true
+            horizontalPadding: C.Style.space(3)
+            text: modelData
+            enabled: !deck.busy
+            selected: deck.draftDpi === modelData
+            bordered: true
+            onClicked: { deck.draftDpi = modelData; deck.plan = null }
+          }
+        }
+      }
+      Caption { text: tr.t("rateLabel"); font.bold: true }
+      GridLayout {
+        width: parent.width
+        columns: 6
+        Repeater {
+          model: deck.rateChoices
+          delegate: Ui.Button {
+            required property int modelData
+            Layout.fillWidth: true
+            horizontalPadding: C.Style.space(3)
+            text: modelData
+            enabled: !deck.busy
+            selected: deck.draftHz === modelData
+            bordered: true
+            onClicked: { deck.draftHz = modelData; deck.plan = null }
+          }
+        }
+      }
+      Caption {
+        width: parent.width
+        wrapMode: Text.Wrap
+        text: deck.details ? tr.t("side").arg(deck.target(deck.details.slots[0])).arg(deck.target(deck.details.slots[1])) : ""
+      }
+    }
+    Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !deck.plan; text: tr.t(deck.keys ? (deck.dirty ? "notice" : "pick") : "mousenotice") }
     Ui.Button {
       visible: deck.canApply && !deck.plan
       bordered: true
@@ -374,19 +456,23 @@ Column {
       width: parent.width
       visible: deck.plan !== null
       spacing: C.Style.space(4)
-      Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; font.bold: true; text: tr.t(deck.mode === "undoplan" ? "confirmundo" : "confirm") }
+      Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; font.bold: true; text: tr.t(deck.mode === "undoplan" ? "confirmundo" : (deck.keys ? "confirm" : "confirmMouse")) }
       Repeater {
         model: deck.plan || []
         delegate: Column {
           required property var modelData
           width: parent.width
-          Caption { text: tr.t(deck.labels[deck.slotIds.indexOf(modelData.slot)]) + ":  " + deck.target(modelData.from) + "  →  " + deck.target(modelData.to) }
+          Caption {
+            text: modelData.slot
+              ? tr.t(deck.labels[deck.slotIds.indexOf(modelData.slot)]) + ":  " + deck.target(modelData.from) + "  →  " + deck.target(modelData.to)
+              : modelData.from + "  →  " + modelData.to + (modelData.field === "hz" ? " Hz" : " DPI")
+          }
           Caption { text: modelData.packet; font.family: "monospace"; opacity: 0.75 }
         }
       }
       Caption { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; opacity: 0.75; text: tr.t("backupfirst") }
       RowLayout {
-        Ui.Button { bordered: true; text: tr.t("write"); enabled: !deck.busy; onClicked: deck.confirmApply() }
+        Ui.Button { bordered: true;      text: tr.t(deck.keys ? "write" : "writeMouse"); enabled: !deck.busy; onClicked: deck.confirmApply() }
         Ui.Button { text: tr.t("cancel"); enabled: !deck.busy; onClicked: deck.cancelPlan() }
       }
     }

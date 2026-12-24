@@ -131,6 +131,19 @@ Follow-up the same day (operator approved one write and its revert): rate index 
 
 A first draft of the one-off rate script put the write marker in the first byte (`04 06 0d 04 …`); its dry run showed the mismatch with the measured packet and nothing was sent. On the R8 every request starts `01`; the byte after the command is the mode (`01` read, `04` write). The script then refused any packet not equal to the measured template; `retro.mouse` docstring and test corrected (`b92fea2`).
 
+## R8 remaining rates and DPI stage, 2026-12-24
+
+Wired R8, interface 2. Before the writes: rate index 2 (1000 Hz), DPI stage 1 (1200). Stage table 800, 1200, 1600, 2400, 3200, 6400. Rate table unchanged from the 2026-12-19 template. Each write once, no retry. Raw replies in `backups/r8-choices-ufavV4JF`.
+
+| Write | Read-back |
+|---|---|
+| rate index `00` | 250 Hz |
+| rate index `04` | 4000 Hz |
+| rate index `05` | 8000 Hz |
+| `01 06 12 04 06 00 20 03` | DPI stage 0, active 800; axis tables unchanged |
+
+Rate ACK `21 06 0D 14`. DPI ACK `21 06 12 14`. After the rate series, revert index `02`; all 15 replies matched the pre-change snapshot. After the DPI stage, revert `01 06 12 04 06 01 b0 04`; the final 15 replies matched that same snapshot. Delivered cadence was not re-timed for 250, 4000 or 8000 Hz. The 2.4 GHz link was already measured to stay at 500 Hz when the cable setting was 1000 or 2000.
+
 ## Source survey
 
 Step 0b, 2026-11-29. The following is per upstream unless confirmed above.

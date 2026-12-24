@@ -207,6 +207,83 @@ def snapshot(action, found=None):
     return result
 
 
+def open_mouse(found=None):
+    found = discover() if found is None else found
+    if hid.classify(found)['mouse'] != 'wired':
+        raise ValueError('no single wired mouse')
+    node = '/dev/' + found[DEVICES['mouse'][0]][0]
+    return node, hid.Hidraw(node, hid.MOUSE)
+
+
+def parse_mouse_tokens(tokens):
+    """['hz:1000:250', 'dpi:1200:800'] -> [(field, old, new)]."""
+    if not 1 <= len(tokens) <= 2:
+        raise ValueError('bad change')
+    changes, seen = [], set()
+    allowed = {'hz': set(mouse.RATE_HZ), 'dpi': set(mouse.DPI_STAGES)}
+    for token in tokens:
+        match = re.fullmatch(r'(hz|dpi):([0-9]+):([0-9]+)', token)
+        if not match:
+            raise ValueError('bad change')
+        kind, old, new = match[1], int(match[2]), int(match[3])
+        if kind in seen or old == new or old not in allowed[kind] or new not in allowed[kind]:
+            raise ValueError('bad change')
+        seen.add(kind)
+        changes.append((kind, old, new))
+    return changes
+
+
+def _mouse_packet(kind, new):
+    return mouse.rate_request(new) if kind == 'hz' else mouse.dpi_request(new)
+
+
+def checked_mouse(transport, changes):
+    live = mouse.Mouse(transport).settings()
+    for kind, old, _ in changes:
+        if live[kind] != old:
+            raise ValueError('changed since read')
+    return live
+
+
+def plan_mouse(transport, tokens):
+    changes = parse_mouse_tokens(tokens)
+    checked_mouse(transport, changes)
+    return {'plan': [{'field': kind, 'from': old, 'to': new,
+                      'packet': _mouse_packet(kind, new).rstrip(bytes(1)).hex(' ')}
+                     for kind, old, new in changes]}
+
+
+def apply_mouse(transport, tokens, root=None):
+    changes = parse_mouse_tokens(tokens)
+    root = Path(root) if root else (BACKUPS or backup_root())
+    device = mouse.Mouse(transport)
+    live = checked_mouse(transport, changes)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix='popup-mouse-', dir=root))
+    (folder / 'before.json').write_text(json.dumps(live))
+    for kind, _, new in changes:
+        if kind == 'hz':
+            device.set_rate(new)
+        else:
+            device.set_dpi(new)
+    after = device.settings()
+    applied = all(after[kind] == new for kind, _, new in changes)
+    return {'applied': applied, 'written': len(changes), 'backup': str(folder), 'data': after}
+
+
+def change_mouse(action, tokens, found=None):
+    """mouseplan / mouseapply. Tokens are validated before the device opens."""
+    parse_mouse_tokens(tokens)
+    if action not in ('mouseplan', 'mouseapply'):
+        raise ValueError('bad change')
+    node, device = open_mouse(found)
+    with device as transport:
+        logged = Logged(transport, node)
+        if action == 'mouseplan':
+            return plan_mouse(logged, tokens)
+        return apply_mouse(logged, tokens)
+
+
 def open_keyboard(found=None):
     found = discover() if found is None else found
     if hid.classify(found)['keyboard'] != 'wired':
@@ -240,13 +317,17 @@ def change_keyboard(action, tokens, found=None):
 
 
 REASONS = ('one to four changes', 'bad change', 'no-op change', 'slot repeated', 'unnamed profile',
-           'macros present', 'changed since read', 'no single wired keyboard', 'no backup',
-           'nothing to undo', 'changed outside popup', 'unmap not measured', 'plan changed')
+           'macros present', 'changed since read', 'no single wired keyboard', 'no single wired mouse',
+           'no backup', 'nothing to undo', 'changed outside popup', 'unmap not measured', 'plan changed')
 
 
 def main(argv):
     try:
         action, *rest = argv
+        if action in ('mouseplan', 'mouseapply'):
+            result = change_mouse(action, rest)
+            print(json.dumps(result))
+            return 0 if result.get('applied', True) else 1
         if action in ('plan', 'apply', 'undoplan', 'undo'):
             result = change_keyboard(action, rest)
             print(json.dumps(result))

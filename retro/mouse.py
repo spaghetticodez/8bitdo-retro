@@ -4,9 +4,11 @@ Request: unnumbered 64-byte output report, sent as 65 bytes with a leading zero.
 Body: 01 class command MODE [params], MODE 01 = read, 04 = write (measured 2026-12-19).
 Reply to a read: 21 class command 11 + payload. Write ACK: 21 class command 14.
 
-The only writes that can be built are the two measured ones: rate index for 500 Hz
-and 1000 Hz, and side buttons 5 and 6 to F15 and F16. Factory reset, DPI, lift,
-wheel, name and every other button cannot be built.
+The only writes that can be built are the measured ones: any reported poll rate
+(250, 500, 1000, 2000, 4000, 8000 Hz), a DPI stage from the reported table
+(800, 1200, 1600, 2400, 3200, 6400), and side buttons 5 and 6 to F15 and F16.
+Factory reset, custom DPI values, lift, wheel, name and every other button
+cannot be built.
 """
 import struct
 
@@ -20,14 +22,17 @@ QUERIES = {
     **{f'buttons-{i}': (6, 0x14, 9, i, 2) for i in (1, 3, 5, 7)},
 }
 SETTINGS = ('version', 'edition', 'stage', 'rate', 'lift', 'buttons-5')
-# Rate write carries this table and selects 500 or 1000. Other indices were not round-tripped.
-RATE_HZ = {500: 1, 1000: 2}
+# Rate write carries this table. Every index was round-tripped on 2026-12-19 or 2026-12-24.
+RATE_HZ = {250: 0, 500: 1, 1000: 2, 2000: 3, 4000: 4, 8000: 5}
 RATE_TABLE = struct.pack('<6H', 250, 500, 1000, 2000, 4000, 8000)
+# Active stage only. The six values are the table this mouse reported; custom values are not written.
+DPI_STAGES = (800, 1200, 1600, 2400, 3200, 6400)
 # Write index 5/6; the read-back uses internal indices 9/10 (measured).
 BUTTON_FN = {5: 0xF3, 6: 0xF4}
 WRITE_ACK = {'rate': bytes([0x21, 0x06, 0x0D, 0x14]),
+             'dpi': bytes([0x21, 0x06, 0x12, 0x14]),
              'button': bytes([0x21, 0x06, 0x10, 0x14])}
-FROZEN = ('version', 'edition', 'dpi', 'lift')
+FROZEN = ('version', 'edition', 'lift')
 NEEDED = ('version', 'dpi', 'hz', 'lift', 'slots')
 
 
@@ -44,12 +49,21 @@ def _frame(body):
 
 
 def rate_request(hz):
-    """Measured rate write. `hz` is 500 or 1000 only."""
+    """Measured rate write. `hz` is one of the six rates the mouse reports."""
     try:
         index = RATE_HZ[hz]
     except (KeyError, TypeError):
         raise ValueError('rate write not measured') from None
     return _frame([1, 6, 0x0D, 4, 6, index, 0, 0, 0, 0, *RATE_TABLE])
+
+
+def dpi_request(dpi):
+    """Select a reported DPI stage. Does not rewrite the stage table."""
+    try:
+        index = DPI_STAGES.index(dpi)
+    except (ValueError, TypeError):
+        raise ValueError('dpi stage not measured') from None
+    return _frame([1, 6, 0x12, 4, 6, index, *struct.pack('<H', dpi)])
 
 
 def button_request(index):
@@ -69,8 +83,8 @@ def check_write_ack(kind, reply):
 def plan_settings(live, desired):
     """Packets to make `live` match `desired`. Sends nothing.
 
-    Only a rate of 500 or 1000 Hz, and side buttons toward F15/F16, may differ.
-    Rate comes first, then button 5, then button 6: the measured order.
+    Only a reported poll rate, a reported DPI stage, and side buttons toward
+    F15/F16 may differ. Order: rate, DPI stage, button 5, button 6.
     """
     for side in (live, desired):
         slots = side.get('slots')
@@ -81,6 +95,8 @@ def plan_settings(live, desired):
     packets = []
     if desired['hz'] != live['hz']:
         packets.append(rate_request(desired['hz']))
+    if desired['dpi'] != live['dpi']:
+        packets.append(dpi_request(desired['dpi']))
     for index, have, want in ((5, live['slots'][0], desired['slots'][0]),
                               (6, live['slots'][1], desired['slots'][1])):
         if have == want:
@@ -134,6 +150,12 @@ class Mouse:
         """Send one measured rate write. No retry."""
         reply = self.t.exchange(rate_request(hz))
         check_write_ack('rate', reply)
+        return reply
+
+    def set_dpi(self, dpi):
+        """Select one reported DPI stage. No retry."""
+        reply = self.t.exchange(dpi_request(dpi))
+        check_write_ack('dpi', reply)
         return reply
 
     def set_button(self, index):

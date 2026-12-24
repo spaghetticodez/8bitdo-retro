@@ -83,13 +83,21 @@ class SimMouse:
                 if query not in self.replies:
                     raise NotModelled(f'mouse {query} not measured')
                 return self.replies[query]
-        if packet in (ms.rate_request(500), ms.rate_request(1000)):
+        if packet in tuple(ms.rate_request(hz) for hz in ms.RATE_HZ):
             reply = bytearray(self.replies['rate'])
             if len(reply) < 16:
                 raise NotModelled('rate reply too short to update')
             reply[5] = packet[6]
             self.replies['rate'] = bytes(reply)
             return bytes([0x21, 0x06, 0x0D, 0x14]).ljust(64, b'\0')
+        if packet in tuple(ms.dpi_request(dpi) for dpi in ms.DPI_STAGES):
+            reply = bytearray(self.replies['stage'])
+            if len(reply) < 20:
+                raise NotModelled('stage reply too short to update')
+            reply[5] = packet[6]
+            reply[6:8] = packet[7:9]
+            self.replies['stage'] = bytes(reply)
+            return bytes([0x21, 0x06, 0x12, 0x14]).ljust(64, b'\0')
         if packet in (ms.button_request(5), ms.button_request(6)):
             reply = bytearray(self.replies['buttons-5'])
             if len(reply) < 16:
