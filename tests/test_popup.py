@@ -70,11 +70,12 @@ class Popup(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r.snapshot('keyboard', {'5200': ['hidraw1']})
 
-    def test_receivers_never_open(self):
+    def test_keyboard_receiver_never_opens(self):
+        # The mouse receiver is read since 2026-12-24 (tests/test_receiver.py).
         with patch.object(r.hid.os, 'open', side_effect=AssertionError):
             for action in ('scan', 'keyboard', 'mouse'):
-                self.assertEqual(r.snapshot(action, {'5201': ['hidraw1'], '5206': ['hidraw2']}),
-                                 {'keyboard': 'receiver', 'mouse': 'receiver'})
+                self.assertEqual(r.snapshot(action, {'5201': ['hidraw1']}),
+                                 {'keyboard': 'receiver', 'mouse': 'absent'})
 
     def test_duplicate_and_unknown(self):
         self.assertEqual(r.snapshot('keyboard', {'5200': ['hidraw1', 'hidraw2']}),

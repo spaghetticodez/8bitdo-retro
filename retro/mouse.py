@@ -9,8 +9,22 @@ The only writes that can be built are the measured ones: any reported poll rate
 (800, 1200, 1600, 2400, 3200, 6400), and either side button to F13–F24.
 Factory reset, custom DPI values, lift, wheel, name and every other button
 cannot be built.
+
+Through the 2.4 GHz receiver (2dc8:5206, interface 2; measured 2026-12-24) the read
+requests are the same. The receiver answers at once with 21 class command 01, then
+relays the mouse's reply, which starts 01 instead of 21. No relayed reply means the
+mouse is asleep or off. The receiver itself answers the link check 06 03 0a 01 with
+26 03 0a 11 01 when a mouse is linked. The wireless rate table has five entries
+(no 8000 Hz). No write through the receiver has been measured, so none can be sent.
 """
 import struct
+
+LINK_REQUEST = bytes([0, 6, 3, 0x0A, 1]).ljust(65, b'\0')
+LINK_REPLY = bytes([0x26, 3, 0x0A, 0x11])
+
+
+class Asleep(TimeoutError):
+    """The receiver took the request but the mouse did not answer."""
 
 # name: (class, command, params...)
 QUERIES = {
@@ -119,22 +133,24 @@ def plan_settings(live, desired):
     return packets
 
 
-def check_reply(query, reply):
-    if len(reply) != 64 or reply[:4] != bytes([0x21, *QUERIES[query][:2], 0x11]):
+def check_reply(query, reply, lead=0x21):
+    if len(reply) != 64 or reply[:4] != bytes([lead, *QUERIES[query][:2], 0x11]):
         raise ValueError(f'unexpected {query} reply: {len(reply)} bytes, header {reply[:4].hex()}')
 
 
-def parse_settings(data):
-    """data: {query: payload (reply[4:])} for SETTINGS. Refuses an unrecognised layout."""
+def parse_settings(data, rates=6):
+    """data: {query: payload (reply[4:])} for SETTINGS. Refuses an unrecognised layout.
+
+    `rates` is the size of the rate table: 6 by cable, 5 through the receiver."""
     stage, rate, buttons = (data[q] for q in ('stage', 'rate', 'buttons-5'))
     dpi = struct.unpack_from('<H', stage, 2)[0]
-    if (data['edition'][3] != 1 or stage[0] != 6 or stage[1] >= 6
-            or not 50 <= dpi <= 26000 or rate[0] != 6 or rate[1] >= 6
+    if (rates not in (5, 6) or data['edition'][3] != 1 or stage[0] != 6 or stage[1] >= 6
+            or not 50 <= dpi <= 26000 or rate[0] != rates or rate[1] >= rates
             or buttons[:3] != bytes([9, 5, 2]) or buttons[4] != 9 or buttons[10] != 10
             or data['lift'][0] not in (1, 2)):
         raise ValueError('unrecognized mouse layout')
-    hz = struct.unpack_from('<6H', rate, 4)[rate[1]]
-    if hz not in (250, 500, 1000, 2000, 4000, 8000):
+    hz = struct.unpack_from(f'<{rates}H', rate, 4)[rate[1]]
+    if hz not in tuple(RATE_HZ)[:rates]:
         raise ValueError('unknown rate')
     slots = []
     for pos in (3, 9):
@@ -147,31 +163,58 @@ def parse_settings(data):
 
 
 class Mouse:
-    def __init__(self, transport):
-        self.t = transport
+    """`relayed=True`: the transport is the 2.4 GHz receiver. Reads only."""
+
+    def __init__(self, transport, relayed=False):
+        self.t, self.relayed = transport, relayed
+
+    def linked(self):
+        """Ask the receiver whether a mouse is linked. Never sent to a wired mouse."""
+        if not self.relayed:
+            raise ValueError('link check is for the receiver')
+        reply = self.t.exchange(LINK_REQUEST)
+        if len(reply) != 64 or reply[:4] != LINK_REPLY:
+            raise ValueError('unexpected link reply')
+        return reply[4] == 1
 
     def read(self, query):
         reply = self.t.exchange(request(query))
-        check_reply(query, reply)
+        if not self.relayed:
+            check_reply(query, reply)
+            return reply
+        if len(reply) != 64 or reply[:4] != bytes([0x21, *QUERIES[query][:2], 0x01]):
+            raise ValueError(f'unexpected receiver report for {query}')
+        try:
+            reply = self.t.receive()
+        except TimeoutError:
+            raise Asleep('mouse did not answer; no retry') from None
+        check_reply(query, reply, 0x01)
         return reply
 
     def settings(self):
-        return parse_settings({q: self.read(q)[4:] for q in SETTINGS})
+        return parse_settings({q: self.read(q)[4:] for q in SETTINGS}, 5 if self.relayed else 6)
+
+    def _cable_only(self):
+        if self.relayed:
+            raise ValueError('write through receiver not measured')
 
     def set_rate(self, hz):
         """Send one measured rate write. No retry."""
+        self._cable_only()
         reply = self.t.exchange(rate_request(hz))
         check_write_ack('rate', reply)
         return reply
 
     def set_dpi(self, dpi):
         """Select one reported DPI stage. No retry."""
+        self._cable_only()
         reply = self.t.exchange(dpi_request(dpi))
         check_write_ack('dpi', reply)
         return reply
 
     def set_button(self, index, fkey=None):
         """Send one side-button write. No retry."""
+        self._cable_only()
         reply = self.t.exchange(button_request(index, fkey))
         check_write_ack('button', reply)
         return reply

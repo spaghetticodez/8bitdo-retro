@@ -34,6 +34,19 @@ MOUSE = {
     'buttons-7': '21061411090702000720000000000821',
 }
 
+# Relayed replies through the receiver 2dc8:5206, 2026-12-24 (1600 DPI, wireless rate 500 Hz).
+# The rest equalled the cable replies above from the second byte on.
+MOUSE_RECEIVER = {
+    **{name: '01' + reply[2:] for name, reply in MOUSE.items()},
+    'stage': '0106121106024006' + '2003b00440066009800c0019',
+    'rate': '01060d1105010000fa00f401e803d007a00f',
+    'name-2': '01061c11000020',
+}
+
+
+def receiver_reply(name):
+    return bytes.fromhex(MOUSE_RECEIVER[name]).ljust(64, b'\0')
+
 
 def keyboard_reply(name):
     return bytes.fromhex(KEYBOARD[name]).ljust(33, b'\0')

@@ -27,6 +27,8 @@ KEYBOARD = Target('5200', '7e4a611cad64fe86143a84cf5f0a968a94def89c5f6d50db5bf3a
                   'wired keyboard')
 MOUSE = Target('5205', '23e33901919ad6b26a0321a9637b177734d7d7a40d6167fb37811fa2c7a017e7',
                'wired R8')
+# The receiver's interface 2 has the same report descriptor as the wired mouse (measured 2026-12-24).
+MOUSE_RECEIVER = Target('5206', MOUSE.digest, 'R8 receiver')
 
 
 def discover(root=SYSFS):
@@ -96,6 +98,12 @@ class Hidraw:
         self.verify()
         if os.write(self.fd, packet) != len(packet):
             raise OSError('short write; no retry')
+        if not select.select([self.fd], [], [], self.timeout)[0]:
+            raise TimeoutError('no reply; no retry')
+        return os.read(self.fd, 256)
+
+    def receive(self):
+        """The next report after an exchange (a receiver relays the mouse's answer). Sends nothing."""
         if not select.select([self.fd], [], [], self.timeout)[0]:
             raise TimeoutError('no reply; no retry')
         return os.read(self.fd, 256)

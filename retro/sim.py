@@ -113,3 +113,42 @@ class SimMouse:
 
     def drain(self, wait=0.0):
         return 0
+
+
+class SimReceiver:
+    """R8 receiver with a linked mouse: the link check and relayed reads, as measured 2026-12-24.
+
+    `awake=False`: only the receiver's immediate report comes, as seen once with an idle mouse.
+    The not-linked reply and every write are not measured."""
+
+    def __init__(self, linked=True, awake=True):
+        self.linked, self.awake = linked, awake
+        self.replies = {q: fixtures.receiver_reply(q) for q in fixtures.MOUSE_RECEIVER}
+        self.tx, self.pending = [], []
+
+    def exchange(self, packet):
+        self.tx.append(bytes(packet))
+        if packet == ms.LINK_REQUEST:
+            if not self.linked:
+                raise NotModelled('not-linked reply not measured')
+            return bytes([0x26, 0x03, 0x0A, 0x11, 0x01]).ljust(64, b'\0')
+        for query in ms.QUERIES:
+            if packet == ms.request(query):
+                if query not in self.replies:
+                    raise NotModelled(f'mouse {query} not measured')
+                if self.awake:
+                    self.pending.append(self.replies[query])
+                now = bytearray(64)
+                now[:4] = 0x21, packet[2], packet[3], 0x01
+                now[4:40] = packet[5:41]  # parameters echoed
+                now[40] = 0x14
+                return bytes(now)
+        raise NotModelled('receiver packet ' + bytes(packet[:8]).hex(' '))
+
+    def receive(self):
+        if not self.pending:
+            raise TimeoutError('no reply; no retry')
+        return self.pending.pop(0)
+
+    def drain(self, wait=0.0):
+        return 0

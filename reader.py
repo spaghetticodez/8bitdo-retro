@@ -26,6 +26,9 @@ class Logged:
         print(self.node, 'interface 2 TX', packet.hex(' '), file=sys.stderr, flush=True)
         return self.t.exchange(packet)
 
+    def receive(self):
+        return self.t.receive()
+
     def drain(self, wait=0.15):
         return self.t.drain(wait)
 
@@ -200,6 +203,18 @@ def read_device(kind, node):
         return (read_keyboard if kind == 'keyboard' else read_mouse)(Logged(t, node))
 
 
+def read_receiver(node):
+    """Mouse settings through the 2.4 GHz receiver. Read-only; asks the mouse only if linked."""
+    with hid.Hidraw(node, hid.MOUSE_RECEIVER, timeout=0.6) as t:
+        device = mouse.Mouse(Logged(t, node), relayed=True)
+        if not device.linked():
+            return {'link': 'off'}
+        try:
+            return {'link': 'linked', 'data': device.settings()}
+        except mouse.Asleep:
+            return {'link': 'asleep'}
+
+
 def snapshot(action, found=None):
     if action not in ('scan', 'keyboard', 'mouse'):
         raise ValueError('unknown action')
@@ -207,6 +222,8 @@ def snapshot(action, found=None):
     result = hid.classify(found)
     if action != 'scan' and result[action] == 'wired':
         result['data'] = read_device(action, '/dev/' + found[DEVICES[action][0]][0])
+    elif action == 'mouse' and result['mouse'] == 'receiver' and len(found[DEVICES['mouse'][1]]) == 1:
+        result.update(read_receiver('/dev/' + found[DEVICES['mouse'][1]][0]))
     return result
 
 
