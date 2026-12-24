@@ -35,7 +35,15 @@ The request builder has no branch on the product id, so the app sends the receiv
 
 The app lists `5206` as configurable only after the link check returns linked, and then closes and reopens the device. A settings request with no mouse linked is therefore something the vendor app never sends.
 
-Not established: the fourth reply byte through the receiver (the app accepts `11` or `01` for the version and any value with bit 0 set for settings); whether writes (mode `04`) are relayed; whether the 2.4 GHz link has its own rate setting; anything about interface 3 (page `0xFF0B`).
+**Measured 2026-12-24, link check.** Receiver `2dc8:5206` (USB revision 4.26), mouse on 2.4 GHz, cable unplugged. Sysfs showed all four receiver report descriptors byte-identical to the 2026-12-19 inventory. With operator approval of the exact bytes, a private one-shot helper (`python3 -B r8_receiver_once.py /dev/hidraw2 link`) verified product id, interface 02 and descriptor digest, then wrote once to interface 2:
+
+| TX (65 bytes, zero-filled) | RX (64 bytes, zero-filled) | Delay |
+|---|---|---|
+| `00 06 03 0a 01` | `26 03 0a 11 01` | 0.7 ms |
+
+No report was pending before the write and none followed within 200 ms. This is the reply the vendor app reads as "mouse linked", and the first byte is `26` as in its receiver version check. Interface 2 is confirmed as the target. The not-linked reply (mouse switched off) has not been measured. No mouse-addressed request has been sent through the receiver.
+
+Not established: the fourth reply byte for mouse-addressed requests through the receiver (the app accepts `11` or `01` for the version and any value with bit 0 set for settings); whether writes (mode `04`) are relayed; whether the 2.4 GHz link has its own rate setting; anything about interface 3 (page `0xFF0B`).
 
 ## Wired keyboard measurements, 2026-12-19
 
