@@ -316,6 +316,29 @@ Same interface 2, output report `0xB2`, input report `0xB1`, 32 bytes. Framing p
 
 Candidate for the first firmware-channel read, in step 8 and only with the operator's approval of the exact bytes: command `60` alone. It is the one firmware-channel packet seen on the wire by two independent people, and one of them saw the vendor app send it by itself. It is still on the channel one upstream calls a bootloader jump.
 
+### Vendor updater, static (Ultimate Software V2 for Windows 1.40)
+
+Nothing in this section was run, and nothing was sent to a device. The managed assembly's own copy of the version buffer is `AA 55 03 FC 01 60 60` followed by zeros. No method calls the managed sender that would write it; the live path is the bundled `dfu4.exe`, which the native library starts.
+
+`dfu4 -r -dv <vid> -dp <pid>` is the version read. For this keyboard the native library uses `-dp 5200` wired and `-dp 5201` for the receiver. `-r` and `-f` together are rejected. The `-r` path stores header byte `AA` and calls only the version function. That function builds one output report and does not call the function that logs "Swithing to bootloader..." or "Writing firmware data...". Those strings belong to `-f`.
+
+The report is id `B2`, 33 bytes written, and the reply is read with id `B1`. For the version read the body is `AA 55 03 FC 01 60 60`:
+
+| Offset | Byte | How it is made |
+|---|---|---|
+| 0 | `B2` | report id, not part of the body |
+| 1 | `AA` | header byte stored before the call |
+| 2 | `55` | payload length 0, plus `0x55` |
+| 3 | `03` | payload count 1, plus 2 |
+| 4 | `FC` | complement of the length byte |
+| 5 | `01` | sequence, initial value 1 |
+| 6 | `60` | the only payload byte, the command |
+| 7 | `60` | low 8 bits of the sum of the payload bytes |
+
+With the report id, that is the packet goncalor captured. The reply is accepted only when byte 3 is at most `0x19`, byte 6 is `0xA3` and byte 8 is `0x60` (offsets include the `B1` report id). The tool then prints the version string from that reply. What `0xA3` means is not established. Command bytes `61`, `62` and `65` occur in the `-f` function only, after the bootloader messages, so they are not part of this read.
+
+This is still a `0xB2` output. It is not approved to send. The finding is only that the vendor's own version flag stops at this one report.
+
 ## Mouse `2dc8:5205`, configuration
 
 Interface 2 (usage page `0xFF00`), 64-byte reports with no report id. Request: `01 class command op payload…`; op 1 reads, op 4 writes. Reply by cable: `21 class command status payload…`; status has the op's bit set on success (`11` for a read per TCT). Class 6 is configuration, class 4 device info. Through the `5206` receiver the reply starts `01` instead of `21` (openbitdo); TCT does not support the receiver.
