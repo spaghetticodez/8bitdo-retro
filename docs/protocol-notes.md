@@ -335,7 +335,7 @@ The report is id `B2`, 33 bytes written, and the reply is read with id `B1`. For
 | 6 | `60` | the only payload byte, the command |
 | 7 | `60` | low 8 bits of the sum of the payload bytes |
 
-With the report id, that is the packet goncalor captured. One branch of the version function is taken when reply byte 3 is at most `0x19`; a longer length takes the other branch, which was not fully traced. Byte 6 `0xA3` and byte 8 `0x60` (offsets include the `B1` report id) are tested on the short branch. What `0xA3` means is not established. Command bytes `61`, `62` and `65` occur in the `-f` function only, after the bootloader messages, so they are not part of this read.
+With the report id, that is the packet goncalor captured. One branch of the version function is taken when reply byte 3 is at most `0x19`; a longer length takes the other branch, which was not fully traced. On the short branch the code tests byte 6 and byte 8. The flasher spec names byte 6 `0xA3` as the info response; the measured reply below has that byte. Command bytes `61`, `62` and `65` occur in the `-f` function only, after the bootloader messages, so they are not part of this read.
 
 **Measured 2026-12-25, wired keyboard `2dc8:5200`, interface 02.** Operator approved the exact bytes. One write, no retry. The keyboard was still `5200` afterwards.
 
@@ -345,7 +345,9 @@ With the report id, that is the packet goncalor captured. One branch of the vers
 | RX 2.0 ms | `b1 aa 55 28 d7 01 a3 01 60 00` then `TL 8BiDo`, then `1.3.6r`, then `00 00 00 00 31` |
 | RX 4.3 ms | `b1 2e 33 2e 36` then zeros, `01 00 c1 05`, then zeros |
 
-Length `28` and its complement `d7` match. The identity string is `TL 8BiDo` and the version string is `1.3.6r`, so this unit runs firmware 1.36. The second report is not fully interpreted; it repeats the fragment `.3.6`. No further firmware-channel report was sent.
+Length `28` and its complement `d7` match. The identity string is `TL 8BiDo` and the version string is `1.3.6r`, so this unit runs firmware 1.36. The second report starts `b1 2e 33 2e 36` (`.3.6`), not `b1 aa 55`.
+
+The flasher spec (`8BitDoRetroKeyboardFlasher` `87c1475`, unchanged since 2026-03-19) describes this reply. Byte 6 `a3` is its info response, byte 7 echoes the host sequence, and byte 8 echoes the command. It also says the info reply is two reports and that the second is a leftover fragment, which is discarded because it does not start `b1 aa 55`. That matches the report above. The spec's command list is still only `60` through `66` plus debug `F2`. None of them returns the flash. The repo has not changed since it was first read.
 
 ## Mouse `2dc8:5205`, configuration
 
