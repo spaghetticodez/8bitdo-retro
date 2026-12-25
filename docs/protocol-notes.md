@@ -335,9 +335,17 @@ The report is id `B2`, 33 bytes written, and the reply is read with id `B1`. For
 | 6 | `60` | the only payload byte, the command |
 | 7 | `60` | low 8 bits of the sum of the payload bytes |
 
-With the report id, that is the packet goncalor captured. The reply is accepted only when byte 3 is at most `0x19`, byte 6 is `0xA3` and byte 8 is `0x60` (offsets include the `B1` report id). The tool then prints the version string from that reply. What `0xA3` means is not established. Command bytes `61`, `62` and `65` occur in the `-f` function only, after the bootloader messages, so they are not part of this read.
+With the report id, that is the packet goncalor captured. One branch of the version function is taken when reply byte 3 is at most `0x19`; a longer length takes the other branch, which was not fully traced. Byte 6 `0xA3` and byte 8 `0x60` (offsets include the `B1` report id) are tested on the short branch. What `0xA3` means is not established. Command bytes `61`, `62` and `65` occur in the `-f` function only, after the bootloader messages, so they are not part of this read.
 
-This is still a `0xB2` output. It is not approved to send. The finding is only that the vendor's own version flag stops at this one report.
+**Measured 2026-12-25, wired keyboard `2dc8:5200`, interface 02.** Operator approved the exact bytes. One write, no retry. The keyboard was still `5200` afterwards.
+
+| | 33 bytes |
+|---|---|
+| TX | `b2 aa 55 03 fc 01 60 60` then zeros |
+| RX 2.0 ms | `b1 aa 55 28 d7 01 a3 01 60 00` then `TL 8BiDo`, then `1.3.6r`, then `00 00 00 00 31` |
+| RX 4.3 ms | `b1 2e 33 2e 36` then zeros, `01 00 c1 05`, then zeros |
+
+Length `28` and its complement `d7` match. The identity string is `TL 8BiDo` and the version string is `1.3.6r`, so this unit runs firmware 1.36. The second report is not fully interpreted; it repeats the fragment `.3.6`. No further firmware-channel report was sent.
 
 ## Mouse `2dc8:5205`, configuration
 
@@ -428,4 +436,3 @@ Then compare with `8bitdo-cfg keyboard show` and `mouse show` run from the check
 - What are the keyboard's feature flags and the unsolicited `54 8A 07 01`?
 - Wired N Edition returned edition 1, firmware 10.14 and eight button entries (2026-12-19). What differs through the receiver?
 - Which reset bytes does the vendor app send to the mouse?
-- What does the keyboard report for command `60`, and how does that version relate to v1.72?

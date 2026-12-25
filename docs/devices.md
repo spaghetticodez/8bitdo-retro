@@ -104,7 +104,7 @@ Also listed: 73 Retro Numpad, 80/81 Retro 87 Keyboard X (+ adapter), 82/83 Retro
 
 **Running versions.**
 - Mouse: 10.14 (measured over the config interface). The server offers that exact version, so a copy of the running firmware is secured (type 84 v10.14 above). Newer: 11.03.
-- Keyboard: not read. USB descriptors carry no version (`bcdDevice` 1.00, no serial). The only known version read is the flasher's first handshake packet on report `0xB2` (`B2 AA 55 03 FC 01 60 60 00 …`, per upstream `SPEC.md`), which stays gated (`0xB2` rule). Inference only: 1.77's release notes add "configuration support for F13 to F24 keys", and this keyboard stores and emits F13–F24 mappings, so it most likely already runs 1.77, the newest version.
+- Keyboard: **1.36**, string `1.3.6r`, measured 2026-12-25 on the wired keyboard with command `60` alone (`docs/protocol-notes.md`). USB descriptors still carry no version (`bcdDevice` 1.00, no serial). The earlier inference that F13–F24 support meant it already ran 1.77 was wrong: those mappings are present on 1.36. The server's oldest keyboard image is 1.46, so it does not offer a copy of the running firmware.
 
 **Recovery paths (not tested; nothing opened).**
 - Keyboard: Telink TLSR827x family (TLSR8273 per upstream). Telink chips have a single-wire debug interface (SWS) that can read and write the whole flash. Open-source programmer: pvvx/TLSRPGM (a TLSR8253 module plus a USB-serial adapter); it claims to work with "all types of TLSR82xx chips", but its tested list covers 825x/826x, not 827x. Telink's own Burning and Debugging Tool with a Telink EVK is the vendor route. The Retro Numpad (TLSR8271, same family) has an unpopulated 10-pin debug header J22 per Skowroński's write-up; whether this keyboard's board has one, and whether its flash is read-protected, is unknown. A full-flash read over SWS would be both the firmware backup and the recovery path. Requires opening the keyboard.
@@ -112,7 +112,7 @@ Also listed: 73 Retro Numpad, 80/81 Retro 87 Keyboard X (+ adapter), 82/83 Retro
 
 **Vendor updater, static, 2026-12-25.** Read from Ultimate Software V2 for Windows 1.40; the programs were not run and no device was touched. The keyboard version read is `dfu4.exe -r`, which sends command `60` only (`docs/protocol-notes.md`). The keyboard update is a different flag, `-f`, and that is the path that switches to the bootloader. The mouse and its adapter are updated through Realtek's CFU library (`RTKCFU*`), after the downloaded file is split into the 16-byte offer and the payload. No recovery path came out of this reading.
 
-**Consequences.** No flash is planned: the keyboard most likely needs none, and the mouse update (11.03, scroll wheel) has no Linux route and no known recovery path. The vendor app on Windows remains the only update route for either device. The keyboard version can now be requested with one understood report, still only with approval of the exact bytes.
+**Consequences.** No flash is planned. The keyboard runs 1.36, older than every image the server offers, and there is no copy of that running firmware. The mouse update (11.03, scroll wheel) has no Linux route and no known recovery path. The vendor app on Windows remains the only update route for either device.
 
 ## Firmware backup
 
@@ -142,7 +142,6 @@ Wireless button check (2026-12-24, `/usr/bin/python3 -B check_buttons.py`, priva
 
 - IDs and HID descriptors for both Bluetooth modes.
 - Detailed tests of keys, knob, media keys, mouse buttons, DPI button and battery reporting.
-- Keyboard firmware version (USB revision alone is insufficient).
 - The mouse's microcontroller. The keyboard's is per upstream only.
 - The `Type` numbers of these two devices on the firmware server.
 - Whether the keyboard can be configured through its receiver or over Bluetooth.
